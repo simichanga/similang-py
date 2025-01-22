@@ -1,10 +1,9 @@
 fn main() -> int {
-    let a: int = 5;
+    let a: int = 0;
 
-    if a == 5 {
-        a = 69;
-    } else {
-        a = 420;
+    while a < 10 {
+        printf("a = %i\n", a);
+        a = a + 1;
     }
 
     return a;
