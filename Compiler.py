@@ -1,3 +1,5 @@
+from typing import List
+
 from llvmlite import ir
 
 from __imports__ import *
@@ -26,6 +28,9 @@ class Compiler:
         self.errors: list[str] = []
 
         self.__initialize_builtins()
+
+        self.breakpoints: List[ir.Block] = []
+        self.continues: List[ir.Block] = []
 
     def __initialize_builtins(self) -> None:
         def __init_print() -> ir.Function:
@@ -80,11 +85,19 @@ class Compiler:
                 self.__visit_if_statement(node)
             case NodeType.WhileStatement:
                 self.__visit_while_statement(node)
+            case NodeType.ForStatement:
+                self.__visit_for_statement(node)
+            case NodeType.BreakStatement:
+                self.__visit_break_statement(node)
+            case NodeType.ContinueStatement:
+                self.__visit_continue_statement(node)
 
             case NodeType.InfixExpression:
                 self.__visit_infix_expression(node)
             case NodeType.CallExpression:
                 self.__visit_call_expression(node)
+            case NodeType.PostfixExpression:
+                self.__visit_postfix_expression(node)
 
     
     # region Visit Methods
@@ -172,15 +185,51 @@ class Compiler:
     
     def __visit_assign_statement(self, node: AssignStatement) -> None:
         name: str = node.ident.value
+        operator: str = node.operator
         value: Expression = node.right_value
-
-        value, Type = self.__resolve_value(value)
 
         if self.env.lookup(name) is None:
             self.errors.append(f'COMPILE ERROR: Identifier {name} has not been declared before it was re-assigned') # TODO proper error throwing
-        else:
-            ptr, _ = self.env.lookup(name)
-            self.builder.store(value, ptr)
+            return
+
+        right_value, right_type = self.__resolve_value(value)
+        var_ptr, _ = self.env.lookup(name)
+        orig_value = self.builder.load(var_ptr)
+
+        if isinstance(orig_value.type, ir.IntType) and isinstance(right_type, ir.FloatType):
+            orig_value = self.builder.sitofp(orig_value, ir.FloatType())
+
+        if isinstance(orig_value.type, ir.FloatType) and isinstance(right_type, ir.IntType):
+            orig_value = self.builder.sitofp(right_value, ir.FloatType())
+
+        value, Type = None, None
+        # TODO refactor this later on
+        match operator:
+            case '=': value = right_value
+            case '+=':
+                if isinstance(orig_value.type, ir.IntType) and isinstance(right_type, ir.IntType):
+                    value = self.builder.add(orig_value, right_value)
+                else:
+                    value = self.builder.fadd(orig_value, right_value)
+            case '-=':
+                if isinstance(orig_value.type, ir.IntType) and isinstance(right_type, ir.IntType):
+                    value = self.builder.sub(orig_value, right_value)
+                else:
+                    value = self.builder.fsub(orig_value, right_value)
+            case '*=':
+                if isinstance(orig_value.type, ir.IntType) and isinstance(right_type, ir.IntType):
+                    value = self.builder.mul(orig_value, right_value)
+                else:
+                    value = self.builder.fmul(orig_value, right_value)
+            case '/=':
+                if isinstance(orig_value.type, ir.IntType) and isinstance(right_type, ir.IntType):
+                    value = self.builder.sdiv(orig_value, right_value)
+                else:
+                    value = self.builder.fdiv(orig_value, right_value)
+            case _:
+                print('Unsupported assignment operator.')
+        ptr, _ = self.env.lookup(name)
+        self.builder.store(value, ptr)
 
     def __visit_if_statement(self, node: IfStatement) -> None:
         condition = node.condition
@@ -214,6 +263,44 @@ class Compiler:
 
         self.builder.cbranch(test, while_loop_entry, while_loop_otherwise)
         self.builder.position_at_start(while_loop_otherwise)
+
+    def __visit_for_statement(self, node: ForStatement) -> None:
+        var_declaration: LetStatement = node.var_declaration
+        condition: Expression = node.condition
+        action: AssignStatement = node.action
+        body: BlockStatement = node.body
+
+        previous_env = self.env
+        self.env = Environment(parent = previous_env)
+
+        self.compile(var_declaration)
+
+        for_loop_entry = self.builder.append_basic_block(f'for_loop_entry_{self.__increment_counter()}')
+        for_loop_otherwise = self.builder.append_basic_block(f'for_loop_otherwise_{self.counter}')
+
+        self.breakpoints.append(for_loop_otherwise)
+        self.continues.append(for_loop_entry)
+
+        self.builder.branch(for_loop_entry)
+        self.builder.position_at_start(for_loop_entry)
+
+        self.compile(body)
+        self.compile(action)
+
+        test, _ = self.__resolve_value(condition)
+
+        self.builder.cbranch(test, for_loop_entry, for_loop_otherwise)
+
+        self.builder.position_at_start(for_loop_otherwise)
+
+        self.breakpoints.pop()
+        self.continues.pop()
+
+    def __visit_break_statement(self, node: BreakStatement) -> None:
+        self.builder.branch(self.breakpoints[-1])
+
+    def __visit_continue_statement(self, node: ContinueStatement) -> None:
+        self.builder.branch(self.continues[-1])
     # endregion
 
     # region Expressions
@@ -319,6 +406,50 @@ class Compiler:
             ret = self.builder.call(func, args)
 
         return ret, ret_type
+
+    def __visit_prefix_expression(self, node: PrefixExpression) -> tuple[ir.Value, ir.Type]:
+        operator: str = node.operator
+        right_node: Expression = node.right_node
+
+        right_value, right_type = self.__resolve_value(right_node)
+
+        Type, value = None, None
+        if isinstance(right_type, ir.FloatType):
+            Type = ir.FloatType()
+            match operator:
+                case '-': value = self.builder.fmul(right_value, ir.Constant(ir.FloatType(), -1.0))
+                case '!': value = ir.Constant(ir.IntType(1), 0)
+        elif isinstance(right_type, ir.IntType):
+            match operator:
+                case '-': value = self.builder.mul(right_value, ir.Constant(ir.IntType(32), -1))
+                case '!': value = self.builder.not_(right_value)
+
+        return value, Type
+
+    def __visit_postfix_expression(self, node: PostfixExpression) -> None:
+        left_node: IdentifierLiteral = node.left_node # this is an expression but should be an identifier literal
+        operator: str = node.operator
+
+        if self.env.lookup(left_node.value) is None:
+            self.errors.append(f'COMPILE ERROR: Identifier {left_node.value} has not been declared before it was used in a PostfixExpression') # TODO proper error throwing
+
+        var_ptr, _ = self.env.lookup(left_node.value)
+        orig_value = self.builder.load(var_ptr)
+
+        value = None
+        match operator:
+            case '++':
+                if isinstance(orig_value.type, ir.IntType):
+                    value = self.builder.add(orig_value, ir.Constant(ir.IntType(32), 1))
+                elif isinstance(orig_value.type, ir.FloatType):
+                    value = self.builder.fadd(orig_value, ir.Constant(ir.FloatType(), 1.0))
+            case '--':
+                if isinstance(orig_value.type, ir.IntType):
+                    value = self.builder.sub(orig_value, ir.Constant(ir.IntType(32), 1))
+                elif isinstance(orig_value.type, ir.FloatType):
+                    value = self.builder.fsub(orig_value, ir.Constant(ir.FloatType(), 1.0))
+
+        self.builder.store(value, var_ptr)
     # endregion
 
     # endregion
@@ -346,11 +477,13 @@ class Compiler:
                 string, Type = self.__convert_string(node.value)
                 return string, Type
 
-            # Expression Values
+            # Expressions
             case NodeType.InfixExpression:
                 return self.__visit_infix_expression(node)
             case NodeType.CallExpression:
                 return self.__visit_call_expression(node)
+            case NodeType.PostfixExpression:
+                return self.__visit_postfix_expression(node)
 
     def __convert_string(self, string: str) -> tuple[ir.Constant, ir.ArrayType]:
         string = string.replace('\\n', '\n\0')

@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
 from enum import Enum
-from typing import Any, Optional, Union, List
+from typing import Any, Optional, List
 
-import __imports__
+from __imports__ import *
 
 class NodeType(Enum):
     Program = 'Program'
@@ -16,10 +16,15 @@ class NodeType(Enum):
     AssignStatement = 'AssignStatement'
     IfStatement = 'IfStatement'
     WhileStatement = 'WhileStatement'
+    ForStatement = 'ForStatement'
+    BreakStatement = 'BreakStatement'
+    ContinueStatement = 'ContinueStatement' 
 
     # Expressions
     InfixExpression = 'InfixExpression'
     CallExpression = 'CallExpression'
+    PrefixExpression = 'PrefixExpression'
+    PostfixExpression = 'PostfixExpression'
 
     # Literals
     IntegerLiteral = 'IntegerLiteral'
@@ -121,9 +126,10 @@ class FunctionStatement(Statement):
         return NodeType.FunctionStatement
 
 class AssignStatement(Statement):
-    def __init__(self, ident: Expression, right_value: Expression) -> None:
+    def __init__(self, ident: Expression, operator: str = "", right_value: Expression = None) -> None:
         self.ident = ident
         self.right_value = right_value
+        self.operator = operator
     
     def type(self) -> NodeType:
         return NodeType.AssignStatement
@@ -149,6 +155,36 @@ class WhileStatement(Statement):
 
     def type(self) -> NodeType:
         return NodeType.WhileStatement
+
+class ForStatement(Statement):
+    def __init__(
+        self,
+        var_declaration: LetStatement | None = None,
+        condition: Expression | None = None,
+        action: Expression | None = None,
+        body: BlockStatement | None = None
+    ) -> None:
+        self.var_declaration = var_declaration
+        self.condition = condition
+        self.action = action
+        self.body = body
+
+    def type(self) -> NodeType:
+        return NodeType.ForStatement
+
+class BreakStatement(Statement):
+    def __init__(self) -> None:
+        pass
+
+    def type(self) -> NodeType:
+        return NodeType.BreakStatement
+
+class ContinueStatement(Statement):
+    def __init__(self) -> None:
+        pass
+
+    def type(self) -> NodeType:
+        return NodeType.ContinueStatement
 # endregion
 
 # region Expressions
@@ -178,6 +214,22 @@ class AbstractLiteral(Expression):
     @abstractmethod
     def type(self) -> NodeType:
         self.node_type
+
+class PrefixExpression(Expression):
+    def __init__(self, operator: str, right_node: Expression = None) -> None:
+        self.operator = operator
+        self.right_node = right_node
+
+    def type(self) -> NodeType:
+        return NodeType.PrefixExpression
+
+class PostfixExpression(Expression):
+    def __init__(self, left_node: Expression, operator: str) -> None:
+        self.left_node = left_node
+        self.operator = operator
+
+    def type(self) -> NodeType:
+        return NodeType.PostfixExpression
 
 class IntegerLiteral(AbstractLiteral):
     def type(self) -> NodeType:

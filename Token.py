@@ -22,6 +22,10 @@ class TokenType(Enum):
 
     # Assignment Symbols
     EQ = 'EQ'
+    PLUS_EQ = 'PLUS_EQ'
+    MINUS_EQ = 'MINUS_EQ'
+    MUL_EQ = 'MUL_EQ'
+    DIV_EQ = 'DIV_EQ'
 
     # Comparison Symbols
     LT = '<'
@@ -41,6 +45,13 @@ class TokenType(Enum):
     LBRACE = 'LBRACE'
     RBRACE = 'RBRACE'
 
+    # Prefix Symbols
+    BANG = 'BANG'
+
+    # Postfix Symbols
+    PLUS_PLUS = 'PLUS_PLUS'
+    MINUS_MINUS = 'MINUS_MINUS'
+
     # Keywords
     LET = 'LET'
     FN = 'FN'
@@ -50,6 +61,9 @@ class TokenType(Enum):
     TRUE = 'TRUE'
     FALSE = 'FALSE'
     WHILE = 'WHILE'
+    CONTINUE = 'CONTINUE'
+    BREAK = 'BREAK'
+    FOR = 'FOR'
 
     # Typing
     TYPE = 'TYPE'
@@ -75,7 +89,10 @@ KEYWORDS: dict[str, TokenType] = {
     'else': TokenType.ELSE,
     'true': TokenType.TRUE,
     'false': TokenType.FALSE,
-    'while': TokenType.WHILE
+    'while': TokenType.WHILE,
+    'for': TokenType.FOR,
+    'continue': TokenType.CONTINUE,
+    'break': TokenType.BREAK,
 }
 
 TYPE_KEYWORDS: list[str] = ['bool', 'int', 'float', 'str', 'void']

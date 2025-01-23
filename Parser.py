@@ -34,6 +34,9 @@ PRECEDENCES : dict[TokenType, PrecedenceType] = {
     TokenType.GT_EQ: PrecedenceType.P_LESSGREATER,
 
     TokenType.LPAREN: PrecedenceType.P_CALL,
+
+    TokenType.PLUS_PLUS: PrecedenceType.P_INDEX,
+    TokenType.MINUS_MINUS: PrecedenceType.P_INDEX,
 }
 
 class Parser:
@@ -54,8 +57,17 @@ class Parser:
             TokenType.TRUE: self.__parse_boolean,
             TokenType.FALSE: self.__parse_boolean,
             TokenType.STRING: self.__parse_string_literal,
+            TokenType.MINUS: self.__parse_prefix_expression,
+            TokenType.BANG: self.__parse_prefix_expression,
         }
-        self.infix_parse_fns: dict[TokenType, Callable] = { tt: self.__parse_infix_expression if tt != TokenType.LPAREN else self.__parse_call_expression for tt in (TokenType) } # TODO ill regret this later on
+
+        # Create a base dictionary with default values for all TokenTypes
+        self.infix_parse_fns: dict[TokenType, Callable] = { tt: self.__parse_infix_expression for tt in TokenType }
+
+        # Override specific cases explicitly
+        self.infix_parse_fns[TokenType.LPAREN] = self.__parse_call_expression
+        self.infix_parse_fns[TokenType.PLUS_PLUS] = self.__parse_postfix_expression
+        self.infix_parse_fns[TokenType.MINUS_MINUS] = self.__parse_postfix_expression
 
         self.__next_token()
         self.__next_token()
@@ -71,6 +83,16 @@ class Parser:
     def __peek_token_is(self, tt: TokenType) -> bool:
         return self.peek_token.type == tt
     
+    def __peek_token_is_assignment(self) -> bool:
+        assignment_operators: list[TokenType] = [
+            TokenType.EQ,
+            TokenType.PLUS_EQ,
+            TokenType.MINUS_EQ,
+            TokenType.MUL_EQ,
+            TokenType.DIV_EQ,
+        ]
+        return self.peek_token.type in assignment_operators
+
     def __expect_peek(self, tt: TokenType) -> bool:
         if self.__peek_token_is(tt):
             self.__next_token()
@@ -107,7 +129,7 @@ class Parser:
     
     # region Statement Methods
     def __parse_statement(self) -> Statement:
-        if self.current_token.type == TokenType.IDENT and self.__peek_token_is(TokenType.EQ):
+        if self.current_token.type == TokenType.IDENT and self.__peek_token_is_assignment():
             return self.__parse_assignment_statement()
 
         # TODO refactor this, it's utterly retarded
@@ -120,6 +142,12 @@ class Parser:
                 return self.__parse_return_statement()
             case TokenType.WHILE:
                 return self.__parse_while_statement()
+            case TokenType.FOR:
+                return self.__parse_for_statement()
+            case TokenType.CONTINUE:
+                return self.__parse_continue_statement()
+            case TokenType.BREAK:
+                return self.__parse_break_statement()
             case _:
                 return self.__parse_expression_statement()
 
@@ -259,13 +287,15 @@ class Parser:
         ident = IdentifierLiteral(value = self.current_token.literal)
 
         self.__next_token() # skips the IDENT
-        self.__next_token() # skips the =
+
+        operator = self.current_token.literal
+        self.__next_token()
 
         right_value = self.__parse_expression(PrecedenceType.P_LOWEST)
 
         self.__next_token()
 
-        return AssignStatement(ident = ident, right_value = right_value)
+        return AssignStatement(ident = ident, operator = operator, right_value = right_value)
 
     def __parse_if_statement(self) -> IfStatement:
         condition: Expression = None
@@ -305,6 +335,46 @@ class Parser:
         body = self.__parse_block_statement()
 
         return WhileStatement(condition = condition, body = body)
+
+    def __parse_for_statement(self) -> ForStatement:
+        stmt: ForStatement = ForStatement()
+
+        if not self.__expect_peek(TokenType.LPAREN):
+            return None
+        
+        # TODO make let statement optional
+        if not self.__expect_peek(TokenType.LET):
+            return None
+
+        stmt.var_declaration = self.__parse_let_statement()
+
+        self.__next_token() # Skip ;
+
+        stmt.condition = self.__parse_expression(PrecedenceType.P_LOWEST)
+
+        if not self.__expect_peek(TokenType.SEMICOLON):
+            return None
+
+        self.__next_token() # Skip ;
+
+        stmt.action = self.__parse_expression(PrecedenceType.P_LOWEST)
+
+        self.__next_token()
+
+        if not self.__expect_peek(TokenType.LBRACE):
+            return None
+
+        stmt.body = self.__parse_block_statement()
+
+        return stmt
+
+    def __parse_break_statement(self) -> BreakStatement:
+        self.__next_token()
+        return BreakStatement()
+    
+    def __parse_continue_statement(self) -> ContinueStatement:
+        self.__next_token()
+        return ContinueStatement()
     # endregion
 
     # region Expression Methods
@@ -374,6 +444,18 @@ class Parser:
             return None
 
         return e_list
+
+    def __parse_prefix_expression(self) -> PrefixExpression:
+        prefix_expr: PrefixExpression = PrefixExpression(operator = self.current_token.literal)
+
+        self.__next_token()
+
+        prefix_expr.right_node = self.__parse_expression(PrecedenceType.P_PREFIX)
+
+        return prefix_expr
+
+    def __parse_postfix_expression(self, left_node: Expression) -> PostfixExpression:
+        return PostfixExpression(left_node = left_node, operator = self.current_token.literal)
     # endregion
 
     # region Prefix Methods

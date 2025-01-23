@@ -1,7 +1,18 @@
-fn main() -> bool {
-    let a: float = 1 + 2.5;
+import "math.simi"
 
-    printf("a = %f\n", a);
+fn main() -> int {
+    let a: int = 0;
 
-    return a > 3.5;
+    for (let i: int = 0; i < 10; i++) {
+        if (i == 1) {
+            printf("i + 8: %i\n", add(i, 8));
+        }
+
+        if (i == 5) { break; }
+
+        printf("i = %i\n", i);
+        a = i;
+    }
+
+    return a;
 }
