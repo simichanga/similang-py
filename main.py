@@ -11,33 +11,65 @@ from pipeline.executor import execute_code
 
 from utils.config import Config
 
-if __name__ == '__main__':
-    with open('tests/test.simi', 'r') as f:
-        code = f.read()
+import logging
+import time
 
-    lexer = Lexer(source=code)
-    parser = Parser(lexer=lexer)
+# Configure logging
+logging.basicConfig(level=logging.DEBUG if Config.DEBUG else logging.INFO)
+logger = logging.getLogger(__name__)
 
-    if len(parser.errors) > 0:
-        print(err for err in parser.errors)
+def load_code(file_path: str) -> str:
+    """Load code from a file."""
+    try:
+        with open(file_path, 'r') as f:
+            return f.read()
+    except FileNotFoundError:
+        logger.error(f"File not found: {file_path}")
+        exit(1)
+
+# Configure benchmarking
+def benchmark_stage(stage_name, func, *args, **kwargs) -> any:
+    """Benchmark a specific stage of the compiler."""
+    start_time = time.time()
+    result = func(*args, **kwargs)
+    end_time = time.time()
+    elapsed_time = end_time - start_time
+    print(f"{stage_name} took {elapsed_time:.4f} seconds")
+    return result
+
+def main():
+    # Load code
+    code = load_code('tests/test.simi')
+
+    # Lexer
+    lexer: Lexer = benchmark_stage("Lexer", Lexer, source=code)
+    parser: Parser = benchmark_stage("Parser", Parser, lexer=lexer)
+
+    if parser.errors:
+        for error in parser.errors:
+            logger.error(error)
         exit(1)
 
     if Config.LEXER_DEBUG:
         debug_lexer(code)
 
-    ast: Program = parser.parse_program()
-
-    # ast: Optimizer = Optimizer.optimize(ast)
+    # Parse program
+    ast: Program = benchmark_stage("Parsing", parser.parse_program)
 
     if Config.PARSER_DEBUG:
         debug_parser(parser, ast)
 
-    compiler: Compiler = Compiler()
-    compiler.compile(node = ast)
+    # Compile
+    compiler: Compiler = benchmark_stage("Compiler", Compiler)
+    benchmark_stage("Compilation", compiler.compile, node=ast)
     module = compiler.module
 
     if Config.COMPILER_DEBUG:
         debug_compiler(module)
 
+    # Execute
     if Config.RUN_CODE:
-        execute_code(module)
+        benchmark_stage("Execution", execute_code, module)
+
+if __name__ == '__main__':
+    main()
