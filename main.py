@@ -1,8 +1,9 @@
 from Lexer import Lexer
+# from src.lexer.lexer import Lexer
 from Parser import Parser
 from Compiler import Compiler
 from AST import Program
-from optimizer.Optimizer import Optimizer
+# from optimizer.Optimizer import Optimizer
 
 from pipeline.lexer_debugger import debug_lexer
 from pipeline.parser_debugger import debug_parser
@@ -54,7 +55,7 @@ def main():
         debug_lexer(code)
 
     # Parse program
-    ast: Program = benchmark_stage("Parsing", parser.parse_program)
+    ast: Program = benchmark_stage("AST", parser.parse_program)
 
     if Config.PARSER_DEBUG:
         debug_parser(parser, ast)
