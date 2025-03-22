@@ -68,14 +68,34 @@
                         "value_type": "int"
                     },
                     {
+                        "type": "AssignStatement",
+                        "ident": {
+                            "type": "IdentifierLiteral",
+                            "value": "age"
+                        },
+                        "right_value": {
+                            "type": "IntegerLiteral",
+                            "value": 2
+                        },
+                        "operator": "+="
+                    },
+                    {
                         "type": "LetStatement",
                         "name": {
                             "type": "IdentifierLiteral",
-                            "value": "random"
+                            "value": "num"
                         },
                         "value": {
-                            "type": "FloatLiteral",
-                            "value": 3.5
+                            "type": "InfixExpression",
+                            "left_node": {
+                                "type": "FloatLiteral",
+                                "value": 1.2
+                            },
+                            "operator": "+",
+                            "right_node": {
+                                "type": "FloatLiteral",
+                                "value": 2.3
+                            }
                         },
                         "value_type": "float"
                     },
@@ -90,7 +110,7 @@
                             "arguments": [
                                 {
                                     "type": "StringLiteral",
-                                    "value": "%s is %d years old."
+                                    "value": "%s is %d years old.\n num is %f"
                                 },
                                 {
                                     "type": "IdentifierLiteral",
@@ -99,6 +119,10 @@
                                 {
                                     "type": "IdentifierLiteral",
                                     "value": "age"
+                                },
+                                {
+                                    "type": "IdentifierLiteral",
+                                    "value": "num"
                                 }
                             ]
                         }
@@ -106,13 +130,21 @@
                     {
                         "type": "ReturnStatement",
                         "return_value": {
-                            "type": "IntegerLiteral",
-                            "value": 0
+                            "type": "InfixExpression",
+                            "left_node": {
+                                "type": "IdentifierLiteral",
+                                "value": "num"
+                            },
+                            "operator": "-",
+                            "right_node": {
+                                "type": "IntegerLiteral",
+                                "value": 2
+                            }
                         }
                     }
                 ]
             },
-            "return_type": "int"
+            "return_type": "float"
         }
     ]
 }
