@@ -1,9 +1,11 @@
 from Lexer import Lexer
 from Token import TokenType, Token
-from typing import Callable
+from typing import Callable, List, Union, Any, Set, Type
 from enum import Enum, auto
 
 from __imports__ import *
+
+from typing import Dict, Optional
 
 # Precedence Types
 class PrecedenceType(Enum):
@@ -18,7 +20,7 @@ class PrecedenceType(Enum):
     P_INDEX = auto()
 
 # Predecence Mapping
-PRECEDENCES : dict[TokenType, PrecedenceType] = {
+PRECEDENCES : Dict[TokenType, PrecedenceType] = {
     TokenType.PLUS: PrecedenceType.P_SUM,
     TokenType.MINUS: PrecedenceType.P_SUM,
     TokenType.SLASH: PrecedenceType.P_PRODUCT,
@@ -43,10 +45,10 @@ class Parser:
     def __init__(self, lexer: Lexer) -> None:
         self.lexer: Lexer = lexer
         self.errors: list[str] = []
-        self.current_token: Token | None = None
-        self.peek_token: Token | None = None
+        self.current_token: Optional[Token] = None
+        self.peek_token: Optional[Token] = None
 
-        self.prefix_parse_fns: dict[TokenType, Callable] = {
+        self.prefix_parse_fns: Dict[TokenType, Callable] = {
             TokenType.IDENT: self.__parse_identifier,
             TokenType.INT: self.__parse_int_literal,
             TokenType.FLOAT: self.__parse_float_literal,
@@ -60,7 +62,7 @@ class Parser:
         }
 
         # Create a base dictionary with default values for all TokenTypes
-        self.infix_parse_fns: dict[TokenType, Callable] = { tt: self.__parse_infix_expression for tt in TokenType }
+        self.infix_parse_fns: Dict[TokenType, Callable] = { tt: self.__parse_infix_expression for tt in TokenType }
         # Override specific cases explicitly
         self.infix_parse_fns[TokenType.LPAREN] = self.__parse_call_expression
         self.infix_parse_fns[TokenType.PLUS_PLUS] = self.__parse_postfix_expression
@@ -82,13 +84,13 @@ class Parser:
         return self.peek_token.type == tt
 
     def __peek_token_is_assignment(self) -> bool:
-        assignment_operators: list[TokenType] = [
+        assignment_operators: Set[TokenType] = {
             TokenType.EQ,
             TokenType.PLUS_EQ,
             TokenType.MINUS_EQ,
             TokenType.MUL_EQ,
             TokenType.DIV_EQ,
-        ]
+        }
         return self.peek_token.type in assignment_operators
 
     def __expect_peek(self, tt: TokenType) -> bool:
@@ -164,29 +166,38 @@ class Parser:
         # let a: int = 10;
         stmt: LetStatement = LetStatement()
 
+        # Check if an identifier exists
         if not self.__expect_peek(TokenType.IDENT):
-            raise SyntaxError(f'Expected identifier')
+            raise SyntaxError(f'Expected identifier at line {self.current_token.line_no}')
 
         stmt.name = IdentifierLiteral(value = self.current_token.literal)
 
-        # Syntax Checking
+        # Check if a colon exists
         if not self.__expect_peek(TokenType.COLON):
-            raise SyntaxError(f'Variable expects colon.')
+            raise SyntaxError(f'Variable expects colon at line {self.current_token.line_no}')
 
+        # Check if a type declaration exists
         if not self.__expect_peek(TokenType.TYPE):
-            raise SyntaxError(f'Variable expects type.')
+            raise SyntaxError(f'Variable expects type at line {self.current_token.line_no}')
 
         stmt.value_type = self.current_token.literal
 
+        # Check if an equals sign exists
         if not self.__expect_peek(TokenType.EQ):
-            raise SyntaxError(f'Variable expects initialization on creation.')
+            raise SyntaxError(f'Variable expects initialization on creation at line {self.current_token.line_no}')
 
+        # Parse the expression
         self.__next_token()
-
         stmt.value = self.__parse_expression(PrecedenceType.P_LOWEST)
 
+        # Skip extra tokens until a semicolon or EOF is encountered
+        max_iterations = 100  # Prevent potential infinite loops
+        iterations = 0
         while not self.__current_token_is(TokenType.SEMICOLON) and not self.__current_token_is(TokenType.EOF):
+            if iterations >= max_iterations:
+                raise SyntaxError(f'Unexpected long statement at line {self.current_token.line_no}')
             self.__next_token()
+            iterations += 1
 
         return stmt
 
@@ -319,10 +330,10 @@ class Parser:
         # Construct and return the assignment statement
         return AssignStatement(ident=ident, operator=operator, right_value=right_value)
 
-    def __parse_if_statement(self) -> IfStatement:
-        condition: Expression = None
-        consequence: BlockStatement = None
-        alternative: BlockStatement = None
+    def __parse_if_statement(self) -> Optional[IfStatement]:
+        condition: Optional[Expression] = None
+        consequence: Optional[BlockStatement] = None
+        alternative: Optional[BlockStatement] = None
 
         self.__next_token()
 
@@ -343,9 +354,9 @@ class Parser:
 
         return IfStatement(condition, consequence, alternative)
 
-    def __parse_while_statement(self) -> WhileStatement:
-        condition: Expression = None
-        body: BlockStatement = None
+    def __parse_while_statement(self) -> Optional[WhileStatement]:
+        condition: Optional[Expression] = None
+        body: Optional[BlockStatement] = None
 
         self.__next_token()
 
@@ -399,26 +410,53 @@ class Parser:
     # endregion
 
     # region Expression Methods
-    def __parse_expression(self, precedence: PrecedenceType) -> None:
-        prefix_fn: Callable | None = self.prefix_parse_fns.get(self.current_token.type)
-        if prefix_fn is None:
-            self.__no_prefix_parse_fn_error(self.current_token.type)
+    def __parse_expression(self, precedence: PrecedenceType) -> Expression | None:
+        try:
+            # Retrieve the prefix parsing function
+            prefix_fn: Optional[Callable] = self.prefix_parse_fns.get(self.current_token.type)
+            if prefix_fn is None:
+                self.__no_prefix_parse_fn_error(self.current_token.type)
+                # Add logging to provide more context
+                self.errors.append(f"No prefix parse function found for token type {self.current_token.type}")
+                return None
+
+            # Call the prefix parsing function with exception handling
+            try:
+                left_expr: Expression = prefix_fn()
+            except Exception as e:
+                self.errors.append(f"Error in prefix_fn execution: {e}")
+                return None
+
+            # TODO: can't cache the result of peek_precedence to avoid redundant calculations
+            # peek_precedence_value = self.__peek_precedence().value
+
+            while not self.__peek_token_is(TokenType.SEMICOLON) and precedence.value < self.__peek_precedence().value:
+                # Retrieve the infix parsing function
+                infix_fn: Callable | None = self.infix_parse_fns.get(self.peek_token.type)
+                if infix_fn is None:
+                    # Add logging to provide more context
+                    self.errors.append(f"Info: No infix parse function found for token type {self.peek_token.type}")
+                    break
+
+                # Call the infix parsing function with exception handling
+                try:
+                    self.__next_token()
+                    left_expr = infix_fn(left_expr)
+                except Exception as e:
+                    self.errors.append(f"Error in infix_fn execution: {e}")
+                    break
+
+            return left_expr
+        except Exception as e:
+            # Catch top-level exceptions to ensure the program does not crash due to unknown err
+            self.errors.append(f"Critical error in __parse_expression: {e}")
             return None
 
-        left_expr: Expression = prefix_fn()
-        while not self.__peek_token_is(TokenType.SEMICOLON) and precedence.value < self.__peek_precedence().value:
-            infix_fn: Callable | None = self.infix_parse_fns.get(self.peek_token.type)
-            if infix_fn is None:
-                return left_expr
-
-            self.__next_token()
-
-            left_expr = infix_fn(left_expr)
-
-        return left_expr
-
     def __parse_infix_expression(self, left_node: Expression) -> Expression:
-        infix_expr: InfixExpression = InfixExpression(left_node = left_node, operator = self.current_token.literal)
+        infix_expr: InfixExpression = InfixExpression(
+            left_node = left_node,
+            operator = self.current_token.literal
+        )
 
         precedence = self.__current_precedence()
 
@@ -428,7 +466,7 @@ class Parser:
 
         return infix_expr
 
-    def __parse_grouped_expression(self) -> Expression:
+    def __parse_grouped_expression(self) -> Optional[Expression]:
         self.__next_token()
 
         expr: Expression = self.__parse_expression(PrecedenceType.P_LOWEST)
@@ -444,8 +482,8 @@ class Parser:
 
         return expr
 
-    def __parse_expression_list(self, end: TokenType) -> list[Expression]:
-        e_list: list[Expression] = []
+    def __parse_expression_list(self, end: TokenType) -> Optional[List[Expression]]:
+        e_list: List[Expression] = []
 
         if self.__peek_token_is(end):
             self.__next_token()
@@ -480,34 +518,44 @@ class Parser:
     # endregion
 
     # region Prefix Methods
-    def __parse_identifier(self) -> IdentifierLiteral:
-        return IdentifierLiteral(value = self.current_token.literal)
+    def __parse_literal(self, literal_class: Type[Expression], converter: Callable[[str], Any]) -> Optional[Expression]:
+        """
+        A generic literal parsing function.
 
-    def __parse_int_literal(self) -> Expression:
-        int_lit: IntegerLiteral = IntegerLiteral()
+        :param literal_class: Literal class (e.g., IntegerLiteral or FloatLiteral)
+        :param converter: Conversion function (e.g., int or float)
+        :return: Parsed literal object, or None if parsing fails
+        """
 
-        try:
-            int_lit.value = int(self.current_token.literal)
-        except:
-            self.errors.append(f'Could not parse `{self.current_token.literal}` as an integer.')
-            return None
-
-        return int_lit
-
-    def __parse_float_literal(self) -> Expression:
-        float_lit: IntegerLiteral = FloatLiteral()
+        literal_instance = literal_class()
 
         try:
-            float_lit.value = float(self.current_token.literal)
-        except:
-            self.errors.append(f'Could not parse `{self.current_token.literal}` as a float.')
+            literal_instance.value = converter(self.current_token.literal)
+        except ValueError:
+            self.errors.append(f'Could not parse `{self.current_token.literal}` as a {literal_class.__name__.lower()}.')
             return None
 
-        return float_lit
+        return literal_instance
+
+    # TODO: add proper type enforcing for current_type
+    def __parse_string_or_identifier(self, current_type: Any) -> Union[IdentifierLiteral, StringLiteral]:
+        if not isinstance(self.current_token.literal, str):
+            self.errors.append(f'Error at line: {self.current_token.line_no}: Invalid identifier: `{self.current_token.literal}`.')
+            return current_type(value="")
+        return current_type(value=self.current_token.literal)
+
+    def __parse_int_literal(self) -> Optional[IntegerLiteral]:
+        return self.__parse_literal(IntegerLiteral, int)
+
+    def __parse_float_literal(self) -> Optional[FloatLiteral]:
+        return self.__parse_literal(FloatLiteral, float)
 
     def __parse_boolean(self) -> BooleanLiteral:
-        return BooleanLiteral(value = self.__current_token_is(TokenType.TRUE))
+        return BooleanLiteral(value=self.__current_token_is(bool))
+
+    def __parse_identifier(self) -> IdentifierLiteral:
+        return self.__parse_string_or_identifier(IdentifierLiteral)
 
     def __parse_string_literal(self) -> StringLiteral:
-        return StringLiteral(value = self.current_token.literal)
+        return self.__parse_string_or_identifier(StringLiteral)
     # endregion
