@@ -1,6 +1,8 @@
 # test_assignments.py
 
 import unittest
+import io
+import sys
 from Lexer import Lexer
 from Parser import Parser
 from Compiler import Compiler
@@ -8,8 +10,8 @@ from pipeline.executor import execute_code
 
 class TestAssignments(unittest.TestCase):
     def compile_and_execute(self, code):
-        lexer = Lexer(source=code)
-        parser = Parser(lexer=lexer)
+        lexer = Lexer(code)
+        parser = Parser(lexer)
         program = parser.parse_program()
 
         if len(parser.errors) > 0:
@@ -18,7 +20,19 @@ class TestAssignments(unittest.TestCase):
         compiler = Compiler()
         compiler.compile(node=program)
 
-        return execute_code(compiler.module)
+        # Capture stdout to capture printf output
+        old_stdout = sys.stdout
+        new_stdout = io.StringIO()
+        sys.stdout = new_stdout
+
+        try:
+            result = execute_code(compiler.module)
+        finally:
+            sys.stdout = old_stdout
+
+        output = new_stdout.getvalue().strip()
+
+        return result, output
 
     def test_boolean_assignment(self):
         code = """
@@ -58,7 +72,7 @@ class TestAssignments(unittest.TestCase):
             printf("%d\\n", num);
         }
         """
-        output = self.compile_and_execute(code)
+        _, output = self.compile_and_execute(code)
         self.assertIn("15", output)
 
     def test_composite_assignment_subtract(self):
