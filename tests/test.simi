@@ -1,12 +1,16 @@
-fn add(a: int, b: int) -> int {
-    return a + b;
+fn factorial(n: int) -> int {
+    if n == 0 {
+        return 1;
+    }
+    return n * factorial(n - 1);
 }
 
 fn main() -> int {
-    let name: str = "John";
-    let age: int = add(18, 10);
+    let n: int = 2;
+    n += 3;
+    let out: int = factorial(n);
+    printf("Factorial de %i este %i \n", n, out);
 
-    let num: float = 3.1 + 0.4;
-
-    printf("%s is %d years old.\n num is %.1f", name, age, num);
+    let pi: float = 3.1415;
+    printf("Numarul %f este mai mic decat 4.0? %b \n", pi, pi < 4.0);
 }

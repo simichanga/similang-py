@@ -1,6 +1,5 @@
-from Token import Token, TokenType, lookup_ident
+from core_pipeline.token import Token, TokenType, lookup_ident
 from typing import Any
-
 
 class Lexer:
     def __init__(self, source: str) -> None:
@@ -15,7 +14,7 @@ class Lexer:
         self.__read_char()
 
     def __read_char(self) -> None:
-        """ Advances the lexer by one character. """
+        """ Advances the core_pipeline by one character. """
         self.current_char = self.source[self.read_position] if self.read_position < len(self.source) else None
         self.position = self.read_position
         self.read_position += 1
@@ -91,7 +90,7 @@ class Lexer:
 
         return self.source[position:self.position]
 
-    def __read_string(self) -> str:
+    def __read_string(self) -> Token:
         """ Reads a string, handling escape sequences. """
         start_pos = self.position + 1
         escaped = False
