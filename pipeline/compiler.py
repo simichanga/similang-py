@@ -1,22 +1,14 @@
-from typing import List, Tuple, Optional
+import re
+from typing import List, Tuple, Optional, Callable, Dict
 
 from llvmlite import ir
 
-from core_pipeline.__imports__ import *
-
-from core_pipeline.environment import Environment
-
-class CompileError(Exception):
-    def __init__(self, message: str):
-        super().__init__(message)
-        self.message = message
-        # self.line_no = line_no
-        # self.error_type = error_type
-
-    def __str__(self):
-        # return f"{self.error_type} at line {self.line_no}: {self.message}"
-        return f"{self.message}"
-
+from pipeline.ast import Node, NodeType, Program, ExpressionStatement, Expression, ReturnStatement, FunctionStatement, \
+    BlockStatement, FunctionParameter, AssignStatement, IfStatement, WhileStatement, ForStatement, LetStatement, \
+    BreakStatement, ContinueStatement, InfixExpression, CallExpression, PrefixExpression, PostfixExpression, \
+    IdentifierLiteral, IntegerLiteral, FloatLiteral, BooleanLiteral, StringLiteral
+from pipeline.compilation_unit.llvm_initializer import LLVMInitializer
+from pipeline.environment import Environment
 
 class Compiler:
     def __init__(self) -> None:
@@ -24,51 +16,26 @@ class Compiler:
             'int': ir.IntType(32),
             'float': ir.FloatType(),
             'bool': ir.IntType(1),
-
             'str': ir.PointerType(ir.IntType(8)),
             'void': ir.VoidType(),
         }
 
         self.module: ir.Module = ir.Module('main')
-
         self.builder: ir.IRBuilder = ir.IRBuilder()
-
         self.counter: int = 0
-
-        self.env: Environment = Environment()
-
         self.errors: List[str] = []
-
         self.breakpoints: List[ir.Block] = []
         self.continues: List[ir.Block] = []
+
+        self.env: Environment = Environment()
+        self.llvm_initializer = LLVMInitializer()
 
         self.__initialize_builtins()
 
     def __initialize_builtins(self) -> None:
-        def __init_print() -> ir.Function:
-            fnty: ir.FunctionType = ir.FunctionType(
-                self.type_map['int'],
-                [ir.IntType(8).as_pointer()],
-                var_arg = True
-            )
-            return ir.Function(self.module, fnty, 'printf')
+        self.env.define('printf', self.llvm_initializer.init_printf(self.module, self.type_map), ir.IntType(32))
 
-        def __init__booleans() -> tuple[ir.GlobalVariable, ir.GlobalVariable]:
-            bool_type: ir.Type = self.type_map['bool']
-
-            true_var = ir.GlobalVariable(self.module, bool_type, 'true')
-            true_var.initializer = ir.Constant(bool_type, 1)
-            true_var.global_constant = True
-
-            false_var = ir.GlobalVariable(self.module, bool_type, 'false')
-            false_var.initializer = ir.Constant(bool_type, 0)
-            false_var.global_constant = True
-
-            return true_var, false_var
-
-        self.env.define('printf', __init_print(), ir.IntType(32))
-
-        true_var, false_var = __init__booleans()
+        true_var, false_var = self.llvm_initializer.init_booleans(self.module, self.type_map)
         self.env.define('true', true_var, true_var.type)
         self.env.define('false', false_var, false_var.type)
 
@@ -77,45 +44,28 @@ class Compiler:
         return self.counter
 
     def add_error(self, message: str):
-        self.errors.append(CompileError(message))
+        self.errors.append(message)
 
+    # Dictionaries are for nerds
     def compile(self, node: Node) -> None:
-        match node.type():
-            case NodeType.Program:
-                self.__visit_program(node)
+        # Convert the node type to snake_case
+        type_name = node.type().name
 
-            case NodeType.ExpressionStatement:
-                self.__visit_expression_statement(node)
-            case NodeType.LetStatement:
-                self.__visit_let_statement(node)
-            case NodeType.FunctionStatement:
-                self.__visit_function_statement(node)
-            case NodeType.BlockStatement:
-                self.__visit_block_statement(node)
-            case NodeType.ReturnStatement:
-                self.__visit_return_statement(node)
-            case NodeType.AssignStatement:
-                self.__visit_assign_statement(node)
-            case NodeType.IfStatement:
-                self.__visit_if_statement(node)
-            case NodeType.WhileStatement:
-                self.__visit_while_statement(node)
-            case NodeType.ForStatement:
-                self.__visit_for_statement(node)
-            case NodeType.BreakStatement:
-                self.__visit_break_statement(node)
-            case NodeType.ContinueStatement:
-                self.__visit_continue_statement(node)
+        # Convert camelCase to snake_case (e.g., PostfixExpression -> postfix_expression)
+        method_name = f"__visit_{re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', type_name).lower()}"
 
-            case NodeType.InfixExpression:
-                self.__visit_infix_expression(node)
-            case NodeType.CallExpression:
-                self.__visit_call_expression(node)
-            case NodeType.PostfixExpression:
-                self.__visit_postfix_expression(node)
+        # Handle name mangling for private methods (e.g., __visit_program -> _Compiler__visit_program)
+        mangled_method_name = f"_{self.__class__.__name__}__{method_name[2:]}"
+
+        # Check if the method exists using hasattr
+        if hasattr(self, mangled_method_name):
+            getattr(self, mangled_method_name)(node)  # Call the method dynamically
+        else:
+            print(f"Unhandled node type: {node.type()}")
 
     # region Visit Methods
-    def __visit_program(self, node: Program) -> None:
+    def __visit_program(self, node:
+    Program) -> None:
         for stmt in node.statements:
             self.compile(stmt)
 
