@@ -15,7 +15,8 @@ class Compiler:
     def __init__(self) -> None:
         self.type_map = None
         self.type_system = TypeSystem()
-        
+
+        # CHAT WHAT DID I DO HERE
         # 替换所有对self.type_map的直接访问
         self.module: ir.Module = ir.Module('main')
         self.builder: ir.IRBuilder = ir.IRBuilder()
@@ -102,12 +103,12 @@ class Compiler:
         return_value, return_type = self.__resolve_value(node.return_value)
 
         # Ensure the return type matches the function's return type
-        if isinstance(return_type, ir.FloatType) and self.type_system.get_type('float') != return_type:
-            return_value = self.builder.sitofp(return_value, ir.FloatType())
-            return_type = self.type_system.get_type('float')
-        elif isinstance(return_type, ir.IntType) and self.type_system.get_type('int') != return_type:
-            return_value = self.builder.sitofp(return_value, ir.FloatType())
-            return_type = self.type_system.get_type('float')
+        # if isinstance(return_type, ir.FloatType) and self.type_system.get_type('float') != return_type:
+        #     return_value = self.builder.sitofp(return_value, ir.FloatType())
+        #     return_type = self.type_system.get_type('float')
+        if isinstance(return_type, ir.IntType):
+            return_value = self.builder.zext(return_value, ir.IntType(32))
+            return_type = self.type_system.get_type('int')
 
         self.builder.ret(return_value)
 
@@ -454,7 +455,7 @@ class Compiler:
                 return self.builder.load(ptr), Type
             case NodeType.BooleanLiteral:
                 node: BooleanLiteral = node
-                return ir.Constant(self.type_system.get_type('bool'), 1 if node.value else 0), self.type_system.get_type('bool')
+                return ir.Constant(self.type_system.get_type('bool'), 1 if node.value == 'true' else 0), self.type_system.get_type('bool')
             case NodeType.StringLiteral:
                 node: StringLiteral = node
                 string, Type = self.__convert_string(node.value)
@@ -505,6 +506,8 @@ class Compiler:
             if isinstance(param.type, ir.FloatType):
                 # Bitcast float to double for printf compatibility
                 param = self.builder.fpext(param, ir.DoubleType())
+            elif isinstance(param.type, ir.IntType) and param.type.width == 1:
+                param = self.builder.zext(param, ir.IntType(32))
             args.append(param)
 
         return self.builder.call(func, args)
