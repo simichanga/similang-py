@@ -19,7 +19,12 @@ BUILTINS: dict[str, tuple[Type, list[Type]]] = {
     "arg": (Type.INT, [Type.INT]),  # the program's i-th integer argument
     "argc": (Type.INT, []),
     "len": (Type.INT, []),
+    "min": (Type.INT, []),  # min(a, b) and max(a, b) work on any numeric type
+    "max": (Type.INT, []),
 }
+
+# builtins a program may define itself, and then its own version is used
+SOFT_BUILTINS = frozenset({"min", "max"})
 
 
 def similar_name(name: str, candidates: Iterable[str]) -> str | None:
@@ -60,7 +65,7 @@ class Scopes:
             ).help("pick another name")
         scope = self.stack[-1]
         prev = scope.get(sym.name)
-        if prev is None:
+        if prev is None or (prev.kind is A.SymbolKind.BUILTIN and sym.name in SOFT_BUILTINS):
             scope[sym.name] = sym
         elif prev.kind is A.SymbolKind.BUILTIN:
             self.diags.error(f"'{sym.name}' is a builtin and can't be redefined", sym.span, "E0209").primary(

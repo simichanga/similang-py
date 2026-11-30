@@ -1,0 +1,23 @@
+fn main() -> i32 {
+    // the limits of every numeric type are constants on the type
+    printf("%d %d\n", i8::MIN, i8::MAX);
+    printf("%d %u\n", i32::MIN, u32::MAX);
+    printf("%lld %llu\n", i64::MIN, u64::MAX);
+    printf("%u %u\n", u8::BITS, i64::BITS);
+    printf("%.17g %.17g\n", f64::EPSILON, f32::EPSILON);
+    printf("%g %g\n", f64::MAX, f32::MAX);
+    printf("%d %d\n", f64::INFINITY > f64::MAX, f64::NAN == f64::NAN);
+
+    // min and max take two numbers of one type, and give that type
+    let m: i32 = max(3, 7) + min(-2, 5);
+    printf("%d %d %d\n", m, min(i32::MAX, 5), max(u8::MIN, 9));
+
+    // floats follow IEEE: a NaN loses to a number
+    printf("%d %d\n", max(2.5, 1) > 2, min(-1.5, f64::NAN) < 0);
+
+    // unsigned values compare as unsigned: 200 is bigger than 100 even as a u8
+    let a: u8 = 200;
+    let b: i8 = -100;
+    printf("%d %d %d\n", max(a, 100), min(b, 5), max(b, -128));
+    return 0;
+}

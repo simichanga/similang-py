@@ -52,6 +52,20 @@ def in_main(body: str, extra: str = "") -> str:
         (in_main("let x: f64 = 7 / 2;"), "variable 'x' expects f64, found {integer}"),
         (in_main("let x: f64 = 1.5; let y: f64 = x + (7 / 2);"), "can't apply '+' to f64 and {integer}"),
         (in_main("let y: f64 = (7 / 2) + 2.5;"), "can't apply '+' to {integer} and {float}"),
+        (in_main("let x: i32 = i32::MAXX;"), "i32 has no constant named 'MAXX'"),
+        (in_main("let x: u8 = u8::EPSILON;"), "u8 has no constant named 'EPSILON'"),
+        (in_main("let x: f64 = f64::BITS;"), "f64 has no constant named 'BITS'"),
+        (in_main("let x: bool = bool::MAX;"), "bool has no constant named 'MAX'"),
+        (
+            in_main("let a: i32 = 1; let b: i64 = 2; let c: i64 = max(a, b);"),
+            "'max' needs two numbers of the same type, found i32 and i64",
+        ),
+        (
+            in_main("let a: u8 = 1; let c: u8 = min(a, 2.5);"),
+            "'min' needs two numbers of the same type, found u8 and {float}",
+        ),
+        (in_main("let c: i32 = min(1);"), "'min' takes 2 argument(s), 1 given"),
+        (in_main("let c: bool = max(true, false);"), "'max' needs two numbers of the same type, found bool and bool"),
         (in_main("let x: u8 = 300 as u8;"), "integer literal 300 doesn't fit in u8"),
         (in_main("let x: i32 = 5000000000 as i32;"), "integer literal 5000000000 doesn't fit in i32"),
     ],
@@ -83,6 +97,12 @@ def test_numeric_errors(source: str, message: str) -> None:
             "let d: i64 = c as i64; let e: bool = d as bool;"
         ),
         in_main("let x: u8 = 3; let y: i32 = x as i32 + 1;"),
+        # constants and min/max
+        in_main("let a: u8 = u8::MAX; let b: i64 = i64::MIN; let c: f32 = f32::EPSILON; let n: u32 = i16::BITS;"),
+        in_main("let a: u8 = 5; let b: u8 = max(a, 3); let c: f64 = min(1.5, 2); let d: i32 = max(3, 7);"),
+        "let top: u8 = u8::MAX;\nfn main() -> i32 { return top as i32; }",
+        # a program's own min or max replaces the builtin
+        "fn max(a: i32, b: i32) -> i32 { return a; }\nfn main() -> i32 { return max(1, 2); }",
         # a literal being converted takes the target type, so this is fine
         in_main("let big: i64 = 5000000000 as i64; let f: f32 = 3 as f32; let u: u64 = 18446744073709551615 as u64;"),
         in_main("let n: u8 = 300.7 as u8; let m: i32 = -2.5 as i32;"),
@@ -170,6 +190,15 @@ def to_int_saturating(f: float, t: str) -> int:
     return max(low, min(high, int(f)))  # int() truncates toward zero
 
 
+def min_num(a: float, b: float) -> float:
+    """IEEE minNum: a NaN loses to a number."""
+    return b if math.isnan(a) else a if math.isnan(b) else min(a, b)
+
+
+def max_num(a: float, b: float) -> float:
+    return b if math.isnan(a) else a if math.isnan(b) else max(a, b)
+
+
 def f32(x: float) -> float:
     try:
         return struct.unpack("f", struct.pack("f", x))[0]
@@ -239,6 +268,11 @@ class NumberGen:
         if r < 0.72 and INFO[t][1]:
             s, v = self.int_expr(t, depth - 1, lit)
             return f"(-{s})", wrap(-v, t)
+        if r < 0.8:
+            fn = self.rng.choice(["min", "max"])
+            typed, free = self.int_expr(t, depth - 1, lit=False), self.int_expr(t, depth - 1)
+            (ls, lv), (rs, rv) = (typed, free) if self.rng.random() < 0.5 else (free, typed)
+            return f"{fn}({ls}, {rs})", (min if fn == "min" else max)(lv, rv)
         if r < 0.9:
             other = self.rng.choice(INTS)
             s, v = self.int_expr(other, depth - 1, lit=False)
@@ -259,6 +293,10 @@ class NumberGen:
                 op = "-"
             raw = {"+": lv + rv, "-": lv - rv, "*": lv * rv, "/": lv / rv if rv else 0.0}[op]
             return f"({ls} {op} {rs})", f32(raw) if t == "f32" else raw
+        if r < 0.75:
+            fn = self.rng.choice(["min", "max"])
+            (ls, lv), (rs, rv) = self.float_expr(t, depth - 1), self.float_expr(t, depth - 1)
+            return f"{fn}({ls}, {rs})", (min_num if fn == "min" else max_num)(lv, rv)
         if r < 0.85:
             other = self.rng.choice(INTS)
             s, v = self.int_expr(other, depth - 1, lit=False)
@@ -329,3 +367,16 @@ def test_the_model_itself_on_known_values() -> None:
     assert to_int_saturating(-5.5, "u8") == 0 and to_int_saturating(300.7, "u8") == 255
     assert to_int_saturating(math.nan, "i32") == 0 and to_int_saturating(1e20, "i32") == 2147483647
     assert f32(16777217.0) == 16777216.0 and f32(0.1) == 0.10000000149011612
+
+
+def test_a_programs_own_min_replaces_the_builtin(run: RunFn) -> None:
+    code, _ = run("fn min(a: i32, b: i32) -> i32 { return 99; }\nfn main() -> i32 { return min(1, 2); }")
+    assert code == 99
+
+
+def test_a_global_can_be_a_type_constant(run: RunFn) -> None:
+    code, out = run(
+        "let top: u8 = u8::MAX;\nlet low: i16 = i16::MIN;\n"
+        'fn main() -> i32 { printf("%d %d\\n", top, low); return top as i32 - 250; }'
+    )
+    assert (code, out) == (5, "255 -32768\n")

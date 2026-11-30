@@ -390,6 +390,10 @@ class Parser:
                     args = self._arguments()
                     return A.Call(tok.span.to(self.prev.span), tok.text, args)
                 return A.Name(tok.span, tok.text)
+            case T.TYPE if self._at(T.COLONCOLON):
+                self._advance()
+                name = self._expect(T.IDENT, "a constant name, such as MAX")
+                return A.TypeConst(tok.span.to(name.span), type_from_name(tok.text), name.text)
             case T.TYPE if self._at(T.LPAREN):
                 self._advance()
                 args = self._arguments()

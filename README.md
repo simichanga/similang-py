@@ -139,6 +139,12 @@ fn main() -> int {
   executable parses its own arguments and rejects anything that isn't a
   32-bit integer.
 - `len(a)` is the length of an array, as an `i32`.
+- Every numeric type has constants: `i32::MAX`, `u8::MIN`, `u64::BITS`,
+  `f64::EPSILON`, `f64::INFINITY`, `f32::MAX` and so on (`MIN`, `MAX` and `BITS`
+  for integers; `MIN`, `MAX`, `EPSILON`, `MIN_POSITIVE`, `INFINITY`,
+  `NEG_INFINITY` and `NAN` for floats). `min(a, b)` and `max(a, b)` work on any
+  numeric type, take two values of the same type, and for floats let a NaN lose
+  to a number. A program that defines its own `min` or `max` gets its own.
 - The parentheses around `if` and `while` conditions are optional. The braces
   aren't.
 

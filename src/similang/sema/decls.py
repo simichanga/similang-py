@@ -58,7 +58,7 @@ class DeclMixin(CheckerBase):
         if isinstance(let.declared, ArrayType):
             self._array_init(let.init, let.declared, let.name, let.type_span, is_global=True)
         else:
-            if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit):
+            if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit | A.TypeConst):
                 self.error("E0217", "a global must be initialised with a literal", let.init.span).primary(
                     "not a literal"
                 ).help(
@@ -164,7 +164,7 @@ class DeclMixin(CheckerBase):
             ).help(f"write {shape}")
 
     def _require_literal(self, e: A.Expr) -> None:
-        if not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit):
+        if not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit | A.TypeConst):
             self.error("E0217", "a global must be initialised with literals", e.span).primary("not a literal")
 
     def _function(self, fn: A.Function) -> None:

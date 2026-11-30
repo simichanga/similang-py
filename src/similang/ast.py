@@ -128,6 +128,14 @@ Place = Name | Index  # what can be assigned to
 
 
 @dataclass(eq=False)
+class TypeConst(Expr):
+    """i32::MAX, f64::EPSILON: a constant the compiler knows about a numeric type."""
+
+    target: Type
+    name: str
+
+
+@dataclass(eq=False)
 class IncDec(Expr):
     """x++ / x--: yields the old value, like C."""
 

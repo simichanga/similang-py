@@ -142,6 +142,13 @@ parameters are written without one (`[int]`), and functions can't return arrays.
 Local arrays live on the stack and are limited to 16384 elements; global arrays can be
 larger. A global filled with a non-zero value is limited to 65536 elements, because the
 value is spelled out in the program; fill big ones at run time.""",
+    "E0222": """A numeric type constant that doesn't exist.
+
+Integer types have `MIN`, `MAX` and `BITS`; float types have `MIN` (the most negative
+finite value), `MAX`, `EPSILON`, `MIN_POSITIVE`, `INFINITY`, `NEG_INFINITY` and `NAN`:
+
+    let top: u8 = u8::MAX;      // 255
+    let small: f64 = f64::EPSILON;""",
     "W0001": """Unreachable code.
 
 A statement after `return`, `break`, `continue` or an infinite loop can never run.""",

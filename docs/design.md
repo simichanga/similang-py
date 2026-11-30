@@ -39,6 +39,28 @@ Made with the project owner (marked "owner") or by the implementer (marked
 | Build | Link with system tools, drive the linker directly, cross-compile with `--target`, and emit static and shared libraries. | owner |
 | Platforms | Windows is a first-class target, with a debugger story (see below). | owner |
 
+## Numbers: constants, min and max, and a Numeric constraint
+
+Shipped: every numeric type has compiler-provided constants (`i32::MAX`,
+`u8::BITS`, `f64::EPSILON`, ...), and `min(a, b)` / `max(a, b)` work on all of
+them, including the unsigned and float cases, with a program free to define its
+own. These are checked against a Python model by the differential tests.
+
+Planned, once modules and generics exist: a standard module `std.num`, written
+in similang, holding `min`, `max`, `clamp`, `abs` and friends as ordinary
+generic functions:
+
+    pub fn max<T: Numeric>(a: T, b: T) -> T { if a > b { return a; } return b; }
+
+`Numeric` is a **constraint, not a base type**: a type satisfies it by providing
+the operations (ordering, arithmetic, and `min_value()` / `max_value()`), so
+there is nothing to inherit and no run-time dispatch; generic code is
+monomorphised per type. The built-in numeric types satisfy it automatically, with
+their limits supplied by the compiler. A programmer's own numeric type, such as a
+fixed-point struct, joins in by defining those functions, and gets all of
+`std.num` for free. Until then the compiler builtins stand in for the module and
+become the reference its tests are checked against.
+
 ## Safety checker
 
 A separate pass with named checks: `bounds`, `null`, `overflow`, `uninit`,

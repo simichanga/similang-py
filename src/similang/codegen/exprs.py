@@ -8,6 +8,9 @@ extends according to the source's signedness.
 
 from __future__ import annotations
 
+import math
+import sys
+
 from llvmlite import ir
 
 from similang import ast as A
@@ -21,7 +24,32 @@ from similang.codegen.consts import (
     LLVM_TYPES,
     ArrayStorage,
 )
-from similang.types import ArrayType, Type
+from similang.types import ArrayType, Type, int_range
+
+F32_MAX = 3.4028234663852886e38
+F32_EPSILON = 2.0**-23
+F32_MIN_POSITIVE = 2.0**-126
+
+
+def type_constant(ty: Type, name: str) -> ir.Constant:
+    """The value of i32::MAX, f64::EPSILON and the like."""
+    if name == "BITS":
+        return ir.Constant(I32, ty.bits)
+    if ty.is_integer:
+        low, high = int_range(ty)
+        return int_constant(ty, low if name == "MIN" else high)
+    single = ty is Type.F32
+    largest = F32_MAX if single else sys.float_info.max
+    value = {
+        "MAX": largest,
+        "MIN": -largest,
+        "EPSILON": F32_EPSILON if single else sys.float_info.epsilon,
+        "MIN_POSITIVE": F32_MIN_POSITIVE if single else sys.float_info.min,
+        "INFINITY": math.inf,
+        "NEG_INFINITY": -math.inf,
+        "NAN": math.nan,
+    }[name]
+    return ir.Constant(LLVM_TYPES[ty], value)
 
 
 def int_constant(ty: Type, value: int) -> ir.Constant:
@@ -46,6 +74,8 @@ class ExprMixin(CodeGenBase):
                 return ir.Constant(LLVM_TYPES[e.ty], e.value)
             case A.StrLit():
                 return self._string(e.value)
+            case A.TypeConst():
+                return type_constant(e.target, e.name)
         raise AssertionError(f"not a constant: {e!r}")
 
     def _string(self, text: str) -> ir.Constant:
@@ -62,7 +92,7 @@ class ExprMixin(CodeGenBase):
 
     def _expr(self, e: A.Expr) -> ir.Value:
         match e:
-            case A.IntLit() | A.BoolLit() | A.FloatLit():
+            case A.IntLit() | A.BoolLit() | A.FloatLit() | A.TypeConst():
                 return self._constant(e)
             case A.StrLit():
                 return self._string(e.value)
@@ -227,6 +257,15 @@ class ExprMixin(CodeGenBase):
                     assert isinstance(a.ty, Type)
                     promoted.append(self._vararg(v, a.ty))
                 return b.call(self._printf(), promoted)
+            case "min" | "max":
+                ty = e.ty
+                assert isinstance(ty, Type)
+                llty = LLVM_TYPES[ty]
+                if ty.is_float:  # minnum/maxnum: if one side is NaN the other is the answer
+                    name = f"llvm.{e.callee}num.f{ty.bits}"
+                else:
+                    name = f"llvm.{'s' if ty.is_signed else 'u'}{e.callee}.i{ty.bits}"
+                return b.call(self._declare(name, llty, [llty, llty]), args)
             case "argc":
                 return b.load(self._argc)
             case "arg":

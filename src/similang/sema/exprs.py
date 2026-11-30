@@ -22,6 +22,8 @@ from similang.types import (
     int_range,
 )
 
+INT_CONSTANTS = ("MIN", "MAX", "BITS")
+FLOAT_CONSTANTS = ("MIN", "MAX", "EPSILON", "MIN_POSITIVE", "INFINITY", "NEG_INFINITY", "NAN")
 ARITHMETIC = {"+", "-", "*", "/", "%"}
 ORDERING = {"<", "<=", ">", ">="}
 EQUALITY = {"==", "!="}
@@ -229,6 +231,8 @@ class ExprMixin(CheckerBase):
                 return ty
             case A.Index():
                 return self._index(e)
+            case A.TypeConst():
+                return self._type_const(e)
             case A.ArrayLit() | A.ArrayRepeat():
                 self.error("E0214", "an array literal can only initialise an array variable", e.span).primary(
                     "not allowed here"
@@ -266,7 +270,7 @@ class ExprMixin(CheckerBase):
             if lt is Type.BOOL and rt is Type.BOOL:
                 return Type.BOOL
         elif isinstance(lt, Type) and isinstance(rt, Type) and lt.is_numeric and rt.is_numeric:
-            common = self._unify(e, lt, rt)
+            common = self._unify(e.left, e.right, lt, rt)
             if common is not None:
                 if op in ARITHMETIC:
                     return common
@@ -299,21 +303,61 @@ class ExprMixin(CheckerBase):
             diag.help("a float literal can't be combined with an integer; convert the integer with `as`")
         return Type.ERROR
 
-    def _unify(self, e: A.Binary, lt: Type, rt: Type) -> Type | None:
+    def _unify(self, left: A.Expr, right: A.Expr, lt: Type, rt: Type) -> Type | None:
         """The common type of two numeric operands, settling literals; None if they don't agree."""
         if lt == rt:
             return lt
         if lt.is_literal and rt.is_literal:
             # {integer} with {float}: only when the integer side is a plain literal
-            for side, other in ((e.left, rt), (e.right, lt)):
+            for side, other in ((left, rt), (right, lt)):
                 if side.ty is Type.INT_LIT and other is Type.FLOAT_LIT and not _is_bare_integer(side):
                     return None
             return Type.FLOAT_LIT
         if lt.is_literal:
-            return rt if self._settle(e.left, rt) else None
+            return rt if self._settle(left, rt) else None
         if rt.is_literal:
-            return lt if self._settle(e.right, lt) else None
+            return lt if self._settle(right, lt) else None
         return None
+
+    def _min_max(self, e: A.Call) -> Ty:
+        """min(a, b) and max(a, b): two numbers of one type, giving that type."""
+        if len(e.args) != 2:
+            self.error("E0205", f"'{e.callee}' takes 2 argument(s), {len(e.args)} given", e.span).primary(
+                f"expected 2 argument(s), found {len(e.args)}"
+            ).help(f"write {e.callee}(a, b)")
+            return Type.ERROR
+        a, b = e.args
+        if a.ty is Type.ERROR or b.ty is Type.ERROR:
+            return Type.ERROR
+        common = None
+        if isinstance(a.ty, Type) and isinstance(b.ty, Type) and a.ty.is_numeric and b.ty.is_numeric:
+            common = self._unify(a, b, a.ty, b.ty)
+        if common is not None and common.is_literal:
+            # two literals: they become i32, or f64 if either is a float
+            common = Type.F64 if common is Type.FLOAT_LIT else Type.I32
+            self._settle(a, common)
+            self._settle(b, common)
+        if common is None:
+            diag = self.error(
+                "E0203", f"'{e.callee}' needs two numbers of the same type, found {a.ty} and {b.ty}", e.span
+            ).primary(f"{a.ty} and {b.ty} don't match")
+            diag.secondary(a.span, str(a.ty)).secondary(b.span, str(b.ty))
+            diag.help("convert one side with `as` so both have the same type")
+            return Type.ERROR
+        return common
+
+    def _type_const(self, e: A.TypeConst) -> Ty:
+        target = e.target
+        names = INT_CONSTANTS if target.is_integer else FLOAT_CONSTANTS if target.is_float else ()
+        if e.name not in names:
+            diag = self.error("E0222", f"{target} has no constant named '{e.name}'", e.span)
+            diag.primary(f"no constant '{e.name}' on {target}")
+            if names:
+                diag.help(f"the constants of {target} are {', '.join(names)}")
+            else:
+                diag.help("only the integer and float types have constants")
+            return Type.ERROR
+        return Type.U32 if e.name == "BITS" else target
 
     def _cast(self, e: A.Cast) -> Ty:
         ty = self._expr(e.operand)
@@ -359,6 +403,9 @@ class ExprMixin(CheckerBase):
                     f"expected an array, found {e.args[0].ty}"
                 )
             return Type.I32
+        if sym.kind is A.SymbolKind.BUILTIN and sym.name in ("min", "max"):
+            e.sym = sym
+            return self._min_max(e)
         if sym.kind not in (A.SymbolKind.FUNCTION, A.SymbolKind.BUILTIN):
             self.error("E0201", f"'{e.callee}' is a variable, not a function", e.span).primary(
                 "not a function"
