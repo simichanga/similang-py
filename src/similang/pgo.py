@@ -55,6 +55,8 @@ class Pipeline:
     use_profile: bool = True  # False ignores the profile entirely (plain -O2 can win)
     passes: tuple[str, ...] | None = None  # an explicit pass sequence, instead of the standard pipeline
     then: tuple[str, ...] = ()  # extra passes run after the standard pipeline
+    inline: tuple[int, ...] = ()  # call sites (by ordinal, see call_sites) forced inline
+    noinline: tuple[int, ...] = ()  # call sites forbidden to inline
 
     def with_(self, **changes: object) -> Pipeline:
         return replace(self, **changes)  # type: ignore[arg-type]
@@ -63,6 +65,8 @@ class Pipeline:
         data = {k: getattr(self, k) for k in self.__dataclass_fields__}
         data["passes"] = None if self.passes is None else list(self.passes)
         data["then"] = list(self.then)
+        data["inline"] = list(self.inline)
+        data["noinline"] = list(self.noinline)
         return data
 
     @staticmethod
@@ -75,7 +79,11 @@ class Pipeline:
         passes = fields.get("passes")
         if isinstance(passes, list | tuple):
             fields["passes"] = tuple(str(name) for name in passes)
-        fields["then"] = tuple(str(name) for name in fields.get("then") or ())
+        then = fields.get("then")
+        fields["then"] = tuple(str(name) for name in then) if isinstance(then, list | tuple) else ()
+        for key in ("inline", "noinline"):
+            sites = fields.get(key)
+            fields[key] = tuple(int(n) for n in sites) if isinstance(sites, list | tuple) else ()
         return Pipeline(**fields)  # type: ignore[arg-type]
 
 
@@ -83,8 +91,32 @@ class Pipeline:
 class Decisions:
     function_attrs: dict[str, set[str]] = field(default_factory=dict)
     inline_calls: set[A.Call] = field(default_factory=set)
+    noinline_calls: set[A.Call] = field(default_factory=set)
     hot: set[str] = field(default_factory=set)
     cold: set[str] = field(default_factory=set)
+
+
+def call_sites(program: A.Program) -> list[A.Call]:
+    """Every call to a user function, in source order; the index is the site's ordinal."""
+    return [
+        node
+        for fn in program.functions
+        for node in walk(fn.body)
+        if isinstance(node, A.Call) and node.sym is not None and node.sym.kind is A.SymbolKind.FUNCTION
+    ]
+
+
+def force_inlining(program: A.Program, d: Decisions, inline: tuple[int, ...], noinline: tuple[int, ...]) -> None:
+    """Apply a search's per-site choices on top of the policy's."""
+    sites = call_sites(program)
+    for i in inline:
+        if i < len(sites):
+            d.inline_calls.add(sites[i])
+            d.noinline_calls.discard(sites[i])
+    for i in noinline:
+        if i < len(sites):
+            d.noinline_calls.add(sites[i])
+            d.inline_calls.discard(sites[i])
 
 
 def call_graph(program: A.Program) -> dict[str, set[str]]:

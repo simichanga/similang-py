@@ -360,6 +360,32 @@ not been demonstrated. What would show one is larger, branchier, call-heavy
 programs, and a search that treats code size and instruction count together as a
 trade-off, which is the one thing here that has measurably moved.
 
+### A search over optimiser settings
+
+`similang.search` hill-climbs from plain `-O2`: one change at a time (pipeline
+level, inlining threshold, loop switches, extra passes, and forcing or forbidding
+inlining at individual call sites), scored on exact instruction counts plus
+simulated branch mispredicts on a small training input. A change must cut the
+cost by 0.1% to count, and every candidate's output is checked against an
+unoptimised build. `bench/search.py` then re-checks the winner on a different
+input and on the clock against `-O2`, with the noise floor beside it, and adopts
+it only if the clock says "faster". `bench/vm.simi`, a register bytecode
+interpreter, was added as a branchy, call-heavy workload.
+
+Result, 80 candidates per program, one seed: **no winner was adopted.**
+
+| program | model's best vs -O2 (held-out input) | clock |
+| --- | ---: | --- |
+| vm | -2.9% cost, code 1233 -> 3425 bytes | 6% to 16% slower |
+| cold_code | -4.1% cost (forbid one call's inlining) | no difference |
+| dispatch, collatz, mandelbrot, sieve | no gain found | no difference |
+
+Two lessons. The cost model can be wrong in the direction that matters: on `vm`
+it prefers `-O3`, which is slower on the clock. And a model gain isn't a speed
+gain: `cold_code`'s 4% fewer instructions didn't show up in time. The search
+therefore only proposes; the clock decides. Standard `-O2` is hard to beat on
+programs this small, and a speedup is still unproven.
+
 ## Testing
 
 ```

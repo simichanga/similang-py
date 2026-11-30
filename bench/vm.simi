@@ -1,0 +1,93 @@
+// A register bytecode interpreter. The program it runs is built in main and
+// loops arg 0 times; one opcode handler is rare, a few are called constantly,
+// and the dispatch function is the one place every instruction goes through.
+let code: [int; 256] = [0; 256];
+let reg: [int; 8] = [0; 8];
+
+fn emit(pc: int, op: int, a: int, b: int, c: int) -> void {
+    code[pc * 4] = op;
+    code[pc * 4 + 1] = a;
+    code[pc * 4 + 2] = b;
+    code[pc * 4 + 3] = c;
+}
+
+fn op_loadi(a: int, imm: int) -> void {
+    reg[a] = imm;
+}
+
+fn op_add(a: int, b: int, c: int) -> void {
+    reg[a] = (reg[b] + reg[c]) % 1000003;
+}
+
+fn op_mulk(a: int, b: int, k: int) -> void {
+    reg[a] = (reg[b] * k) % 1000003;
+}
+
+fn op_modk(a: int, b: int, k: int) -> void {
+    reg[a] = reg[b] % k;
+}
+
+fn op_subk(a: int, b: int, k: int) -> void {
+    reg[a] = reg[b] - k;
+}
+
+fn op_rare(a: int, b: int) -> void {
+    let x: int = reg[b];
+    for (let i: int = 0; i < 40; i++) {
+        x = (x * 1103515245 + 12345) % 2147483647;
+    }
+    reg[a] = x % 1000003;
+}
+
+fn run() -> int {
+    let pc: int = 0;
+    let steps: int = 0;
+    let running: bool = true;
+    while running {
+        let base: int = pc * 4;
+        let op: int = code[base];
+        let a: int = code[base + 1];
+        let b: int = code[base + 2];
+        let c: int = code[base + 3];
+        steps++;
+        pc++;
+        if op == 0 {
+            op_loadi(a, b);
+        } else if op == 1 {
+            op_add(a, b, c);
+        } else if op == 2 {
+            op_mulk(a, b, c);
+        } else if op == 3 {
+            op_modk(a, b, c);
+        } else if op == 4 {
+            op_subk(a, b, c);
+        } else if op == 5 {
+            if reg[a] != 0 {
+                pc = b;
+            }
+        } else if op == 6 {
+            op_rare(a, b);
+        } else {
+            running = false;
+        }
+    }
+    return steps;
+}
+
+fn main() -> int {
+    emit(0, 0, 1, 1, 0);
+    emit(1, 0, 2, 0, 0);
+    emit(2, 2, 1, 1, 31);
+    emit(3, 1, 1, 0, 0);
+    emit(4, 1, 2, 2, 1);
+    emit(5, 3, 4, 1, 5);
+    emit(6, 5, 4, 8, 0);
+    emit(7, 6, 2, 1, 0);
+    emit(8, 4, 0, 0, 1);
+    emit(9, 5, 0, 2, 0);
+    emit(10, 7, 0, 0, 0);
+    reg[0] = arg(0);
+    let steps: int = run();
+    printf("%d %d %d\n", steps, reg[1], reg[2]);
+    return 0;
+}

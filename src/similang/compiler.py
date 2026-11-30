@@ -22,7 +22,7 @@ from similang.diagnostics import CompileError, Diagnostics, SourceMap
 from similang.lexer import tokenize
 from similang.parser import parse
 from similang.passes import run_sequence
-from similang.pgo import Decisions, Objective, Pipeline, decide
+from similang.pgo import Decisions, Objective, Pipeline, decide, force_inlining
 from similang.profile import AppliedProfile, ProbeMap, Profile
 from similang.sema import check
 
@@ -102,6 +102,8 @@ def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> B
     use_policy = opts.pipeline is None or opts.pipeline.profile_policy
     if use_policy:
         build.decisions = decide(comp.program, applied, opts.objective)
+    if opts.pipeline is not None and (opts.pipeline.inline or opts.pipeline.noinline):
+        force_inlining(comp.program, build.decisions, opts.pipeline.inline, opts.pipeline.noinline)
     if opts.instrument:
         build.probes = ProbeMap.build(comp.program)
 

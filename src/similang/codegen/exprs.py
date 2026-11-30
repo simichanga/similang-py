@@ -235,7 +235,11 @@ class ExprMixin(CodeGenBase):
             return self._builtin(e, args)
         if self.opts.probes is not None:
             self._count(self.opts.probes.call_index[e])
-        attrs = ("alwaysinline",) if e in self.opts.decisions.inline_calls else ()
+        attrs: tuple[str, ...] = ()
+        if e in self.opts.decisions.inline_calls:
+            attrs = ("alwaysinline",)
+        elif e in self.opts.decisions.noinline_calls:
+            attrs = ("noinline",)
         return self.b.call(self.functions[e.sym], args, attrs=attrs)
 
     def _vararg(self, v: ir.Value, ty: Type) -> ir.Value:
