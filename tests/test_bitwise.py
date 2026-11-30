@@ -152,8 +152,11 @@ def test_a_negative_shift_amount_is_reported(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("fn main() -> i32 { let x: u8 = 1; let y: u8 = x << 8; return 0; }", "shifting a u8 by 8"),
-        ("fn main() -> i32 { let x: i32 = 1; x <<= 32; return x; }", "shifting a i32 by 32"),
+        ("fn main() -> i32 { let x: u8 = 1; let y: u8 = x << 8; return 0; }", "shifting u8 by 8"),
+        ("fn main() -> i32 { let x: i32 = 1; x <<= 32; return x; }", "shifting i32 by 32"),
+        ("fn main() -> i32 { let x: u8 = 1 << 8; return 0; }", "shifting u8 by 8"),
+        ('fn main() -> i32 { println("{}", 1 << 40); return 0; }', "shifting i32 by 40"),
+        ("fn main() -> i32 { let x: i64 = 1 << 64; return 0; }", "shifting i64 by 64"),
         ("fn main() -> i32 { let b: bool = true; let c: bool = b & b; return 0; }", "can't apply '&' to bool and bool"),
         ("fn main() -> i32 { let f: f64 = 1.0; let g: f64 = f | f; return 0; }", "can't apply '|' to f64 and f64"),
         ("fn main() -> i32 { let a: i32 = 1; let b: i64 = 2; let c: i32 = a ^ b; return c; }", "can't apply '^'"),

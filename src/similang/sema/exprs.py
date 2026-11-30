@@ -75,7 +75,9 @@ class ExprMixin(CheckerBase):
                     ).help(f"{target} holds {low} to {high}")
             case A.Binary():
                 self._apply(expr.left, target)
-                if expr.op not in SHIFT:  # a shift amount has a type of its own
+                if expr.op in SHIFT:  # the amount has a type of its own, but must fit the shifted type
+                    self._check_shift_amount(target, expr.right, expr.right.span)
+                else:
                     self._apply(expr.right, target)
             case A.Unary():
                 if expr.op == "-" and target.is_integer and not target.is_signed:
@@ -339,7 +341,7 @@ class ExprMixin(CheckerBase):
     def _check_shift_amount(self, ty: Ty, amount: A.Expr, span: Span) -> None:
         """A constant shift amount that can't be right is an error now, not a run-time surprise."""
         if isinstance(ty, Type) and ty.is_integer and isinstance(amount, A.IntLit) and amount.value >= ty.bits:
-            self.error("E0226", f"shifting a {ty} by {amount.value} is out of range", span).primary(
+            self.error("E0226", f"shifting {ty} by {amount.value} is out of range", span).primary(
                 f"{ty} has {ty.bits} bits"
             ).help(f"the amount must be less than {ty.bits}")
 

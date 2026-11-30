@@ -31,7 +31,7 @@ error[E0203]: can't apply '^' to u8 and i64
   |
   = help: the two sides have different types; convert one with `as`, e.g. `x as u8`
 
-error[E0226]: shifting a u8 by 8 is out of range
+error[E0226]: shifting u8 by 8 is out of range
  --> bitwise.simi:9:26
   |
 9 |     let d: u8 = small << 8;
