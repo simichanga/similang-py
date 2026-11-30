@@ -51,11 +51,13 @@ from the generated IR; each check has a test that proves it.
 
 Each phase lands green in CI before the next one starts.
 
-1. **Refactor, no language change.** Split semantic analysis and code
+1. **Refactor, no language change. (Done.)** Split semantic analysis and code
    generation into packages. Put a file id in every source span. Build a
    diagnostics engine in the style of rustc: error codes, primary and
    secondary labels, `note:` and `help:` lines, suggested replacements, and
-   snapshot tests of the rendered output.
+   snapshot tests of the rendered output. `sema/` and `codegen/` are packages,
+   spans carry a file id and length, and `similang explain CODE` prints the
+   longer explanation of a code. The generated IR is byte-identical to before.
 2. **Surface syntax.** Mandatory `-> T`, `and`/`or`/`not`, the integer and float
    families, `as` conversions, `print`/`println`. The Python reference model
    used by the differential tests grows first: unsigned division and

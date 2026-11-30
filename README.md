@@ -126,29 +126,58 @@ Nothing here is undefined behaviour:
 
 ## Errors
 
+Diagnostics are written in the style of rustc: an error code, the source line,
+underlined spans with labels, and `note:` and `help:` lines. Where a fix is
+obvious the compiler shows the corrected line, and for a mistyped name it
+suggests the closest one that exists.
+
+```
+$ similang check mismatched_let.simi
+error[E0202]: variable 'n' expects int, found float
+ --> mismatched_let.simi:2:18
+  |
+2 |     let n: int = 2.5;
+  |            ---   ^^^ expected int, found float
+  |            |
+  |            expected due to this type
+  |
+  = note: converting a float to an int truncates toward zero and saturates at the limits
+help: convert it explicitly with int(...)
+  |
+2 |     let n: int = int(2.5);
+  |                  ++++   +
+
+error: aborting due to 1 previous error
+```
+
+A call with the wrong number of arguments points at the definition too:
+
+```
+$ similang check wrong_arg_count.simi
+error[E0205]: 'add' takes 2 argument(s), 3 given
+ --> wrong_arg_count.simi:6:12
+  |
+1 | fn add(a: int, b: int) -> int {
+  |    --- 'add' is defined here
+...
+6 |     return add(1, 2, 3);
+  |            ^^^^^^^^^^^^ expected 2 argument(s), found 3
+  |                      |
+  |                      unexpected argument
+
+error: aborting due to 1 previous error
+```
+
+`similang explain E0202` prints a longer explanation of any code. The
+rendered output is covered by snapshot tests (`tests/diagnostics/`), so a
+change to the wording or layout shows up as a diff.
+
 The parser recovers after a syntax error and keeps going, so one run reports
-everything it can find. Expressions that already failed don't produce
-knock-on errors further up.
-
-```
-$ similang check bad.simi
-bad.simi:2:20: error: can't apply '+' to int and bool
-        let x: int = 1 + true;
-                       ^
-bad.simi:3:5: error: 'break' outside of a loop
-        break;
-        ^
-bad.simi:4:5: warning: unreachable code
-        return y;
-        ^
-bad.simi:4:12: error: undefined variable 'y'
-        return y;
-               ^
-```
-
-It also checks that non-void functions return on every path (an infinite
-loop with no `break` counts as returning), and warns about unreachable code
-and unused expression results.
+everything it can find (after a lexical error, such as an unterminated string,
+it stops there, since the rest of the token stream can't be trusted). It also
+checks that non-void functions return on every path (an infinite loop with no
+`break` counts as returning), and warns about unreachable code and unused
+expression results.
 
 ## How it works
 
@@ -164,11 +193,12 @@ source --lexer--> tokens --parser--> AST --sema--> typed AST --codegen--> LLVM I
 | --- | --- |
 | `lexer.py` | Hand-written scanner with line/column tracking and escape handling |
 | `parser.py` | Recursive descent for statements, Pratt parsing for expressions, panic-mode recovery |
-| `sema.py` | Scopes, name resolution, type checking, return-path, printf and array checks |
-| `codegen.py` | Typed AST to LLVM IR, optionally instrumented or profile-weighted |
+| `sema/` | Scopes, name resolution, type checking, return-path, printf and array checks, in parts for declarations, statements and expressions |
+| `codegen/` | Typed AST to LLVM IR, optionally instrumented or profile-weighted; split into entry points, statements, expressions, arrays, runtime checks and profiling |
 | `compiler.py` | Pipeline, optimisation, JIT, object emission, linking |
 | `profile.py`, `pgo.py`, `tuner.py` | Profiles, the optimisation policy, the pipeline tuner |
 | `runner.py` | Runs programs in a child process, with timeouts |
+| `diagnostics.py`, `render.py`, `catalog.py` | Spans and diagnostics, their rustc-style rendering, and the `explain` texts |
 | `cli.py` | The `similang` command |
 
 Some decisions worth calling out:

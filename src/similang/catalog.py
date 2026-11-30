@@ -1,0 +1,150 @@
+"""Longer explanations of the error and warning codes, for `similang explain`."""
+
+from __future__ import annotations
+
+EXPLANATIONS: dict[str, str] = {
+    "E0001": """An unexpected character.
+
+The source contains a character that isn't part of the language, such as `$`
+or `@`. Remove it, or put it inside a string or a comment.""",
+    "E0002": """An unterminated string literal.
+
+A string starts with `"` and must end with another `"` on the same line:
+
+    printf("hello\\n");
+
+Strings can't span lines; use `\\n` inside the string for a line break.""",
+    "E0003": """An unknown escape sequence.
+
+Inside a string, a backslash starts an escape. The known ones are `\\n`
+(newline), `\\t` (tab), `\\r`, `\\0`, `\\\\` (a backslash) and `\\"` (a quote).""",
+    "E0004": """An unterminated block comment.
+
+A comment starting with `/*` must be closed with `*/`.""",
+    "E0005": """A number directly followed by letters, such as `12abc`.
+
+Separate the number from what follows, or write a valid name.""",
+    "E0100": """A syntax error: the compiler found something other than what the grammar allows here.
+
+The message says what was expected. When the missing piece is `;`, `)`, `]` or
+`}` the compiler also shows where to add it.""",
+    "E0101": """Only functions and globals can appear at the top level.
+
+    fn name(a: int) -> int { return a; }
+    let limit: int = 10;
+
+Statements such as `return` or `printf(...)` belong inside a function.""",
+    "E0102": """The left side of an assignment isn't something that can be assigned to.
+
+Only variables and array elements can be assigned: `x = 1;` and `a[i] = 1;`.""",
+    "E0103": """An array expression is used incorrectly.
+
+Only array variables can be indexed (`a[i]`), `++` and `--` work on variables and
+array elements, and an array literal needs at least one element.""",
+    "E0104": """A conversion takes exactly one argument.
+
+    int(x)
+    float(x)
+    bool(x)""",
+    "E0200": """A variable name isn't defined here.
+
+Declare it before use with `let name: type = value;`, or check the spelling. The
+compiler suggests a close name when there is one.""",
+    "E0201": """A name is used as the wrong kind of thing, or a function doesn't exist.
+
+Functions are called with parentheses, `f(x)`; variables are used by name, `x`.""",
+    "E0202": """Mismatched types.
+
+Every value has a type, and the places that use it expect a particular one:
+
+    let n: int = 2.5;      // a float where an int is expected
+
+The only implicit conversion is int to float. Anything else needs `int(...)`,
+`float(...)` or `bool(...)`.""",
+    "E0203": """An operator can't be applied to these types.
+
+Arithmetic works on int and float, comparisons on numbers (and `==` / `!=` on bools),
+and `&&`, `||`, `!` on bools. Convert first if you mean something else.""",
+    "E0204": """A condition isn't a bool.
+
+`if`, `while` and `for` need a bool. Compare explicitly:
+
+    if n != 0 { ... }""",
+    "E0205": """A function was called with the wrong number of arguments.
+
+The message shows how many it takes and where it is defined.""",
+    "E0206": """A function's return doesn't match its declaration.
+
+A function declared `-> int` must return an int on every path, and a function
+without a return type returns nothing. If the closing brace is reachable without a
+`return`, the compiler points at it.""",
+    "E0207": """`break` or `continue` outside a loop.
+
+Both only make sense inside `while` and `for`.""",
+    "E0208": """A name is defined twice in the same scope.
+
+An inner block may reuse a name (it shadows the outer one), but two definitions in
+one scope conflict. The message points at the first one.""",
+    "E0209": """A reserved or builtin name.
+
+`printf`, `arg`, `argc` and `len` are builtins, and a few names belong to the
+runtime. Pick another name.""",
+    "E0210": """The program has no valid `main`.
+
+Every program starts at:
+
+    fn main() -> int { return 0; }
+
+The return value becomes the exit code.""",
+    "E0211": """An integer literal doesn't fit in an int.
+
+An int is 32 bits signed: -2147483648 to 2147483647.""",
+    "E0212": """A conversion isn't allowed.
+
+`int`, `float` and `bool` convert into one another; strings and arrays don't convert.""",
+    "E0213": """A printf format string doesn't match its arguments.
+
+Each `%d`, `%f`, `%s`... needs one argument of the right type, `%d` for int and bool,
+`%f` `%e` `%g` for float, `%s` for str. Use `%%` for a literal percent sign.""",
+    "E0214": """An array initialiser is wrong.
+
+An array is created from a literal that has to match its declared length:
+
+    let a: [int; 3] = [1, 2, 3];
+    let b: [int; 8] = [0; 8];       // eight zeros""",
+    "E0215": """A constant index is outside the array.
+
+For an array of length 3 the valid indices are 0, 1 and 2. A non-constant index is
+checked when the program runs, and fails with the index and the line.""",
+    "E0216": """Only arrays can be indexed, and the index must be an int.""",
+    "E0217": """A global needs a literal initialiser.
+
+Globals are set up before the program starts, so their initial value must be a literal.
+Compute anything else at the start of `main`.""",
+    "E0218": """A whole array can't be assigned.
+
+Assign its elements one at a time, in a loop if need be.""",
+    "E0219": """A type that can't be used here.
+
+`void` is only a return type, array variables need a length (`[int; 8]`), array
+parameters are written without one (`[int]`), and functions can't return arrays.""",
+    "E0220": """`len` needs exactly one argument, and it must be an array.""",
+    "E0221": """An array is too large.
+
+Local arrays live on the stack and are limited to 16384 elements; global arrays can be
+larger. A global filled with a non-zero value is limited to 65536 elements, because the
+value is spelled out in the program; fill big ones at run time.""",
+    "W0001": """Unreachable code.
+
+A statement after `return`, `break`, `continue` or an infinite loop can never run.""",
+    "W0002": """An expression's result is never used.
+
+    1 + 2;     // computes a value and throws it away
+
+Remove the statement, or store the value.""",
+}
+
+
+def explain(code: str) -> str | None:
+    text = EXPLANATIONS.get(code.upper())
+    return None if text is None else f"{code.upper()}\n\n{text}\n"

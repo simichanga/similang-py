@@ -1,0 +1,9 @@
+error[E0002]: unterminated string literal
+ --> unterminated_string.simi:2:12
+  |
+2 |     printf("hello
+  |            ^^^^^^ this string is never closed
+  |
+  = help: add a closing " before the end of the line
+
+error: aborting due to 1 previous error

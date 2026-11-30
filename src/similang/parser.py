@@ -3,6 +3,10 @@
 On a syntax error the parser records a diagnostic, skips to the next
 statement boundary and carries on, so one run reports every error it can
 find instead of stopping at the first.
+
+Every expression node's span covers the whole expression (for a binary
+expression, its operator is kept separately as `op_span`), so diagnostics
+can underline exactly what is wrong.
 """
 
 from __future__ import annotations
@@ -43,6 +47,11 @@ ASSIGN_OPS = {
 
 STATEMENT_STARTS = {T.LET, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, T.LBRACE}
 
+# punctuation that is safe to suggest adding when it is missing
+INSERTABLE = {T.SEMICOLON: ";", T.RPAREN: ")", T.RBRACKET: "]", T.RBRACE: "}"}
+
+TYPE_HELP = "the types are int, float, bool, str and void, and arrays such as [int; 8]"
+
 
 class ParseError(Exception):
     pass
@@ -59,6 +68,11 @@ class Parser:
     @property
     def tok(self) -> Token:
         return self.toks[self.pos]
+
+    @property
+    def prev(self) -> Token:
+        """The token consumed last."""
+        return self.toks[max(self.pos - 1, 0)]
 
     def _peek(self, ahead: int = 1) -> Token:
         return self.toks[min(self.pos + ahead, len(self.toks) - 1)]
@@ -78,10 +92,31 @@ class Parser:
     def _expect(self, kind: T, what: str) -> Token:
         if self._at(kind):
             return self._advance()
-        self._fail(f"expected {what}, found {self.tok.describe()}")
+        message = f"expected {what}, found {self.tok.describe()}"
+        insert = INSERTABLE.get(kind)
+        if insert is not None and self.pos > 0:
+            # a missing closer belongs just after the previous token
+            at = self.prev.span.after()
+            diag = self.diags.error(message, at, code="E0100").primary(f"expected {what}")
+            diag.suggest(at, insert, f"add '{insert}' here")
+        else:
+            self.diags.error(message, self.tok.span, code="E0100").primary(f"expected {what}")
+        raise ParseError
 
-    def _fail(self, message: str, span: Span | None = None) -> NoReturn:
-        self.diags.error(message, span or self.tok.span)
+    def _fail(
+        self,
+        message: str,
+        span: Span | None = None,
+        *,
+        code: str = "E0100",
+        label: str = "",
+        help: str = "",
+    ) -> NoReturn:
+        diag = self.diags.error(message, span or self.tok.span, code)
+        if label:
+            diag.primary(label)
+        if help:
+            diag.help(help)
         raise ParseError
 
     def _sync_statement(self) -> None:
@@ -115,7 +150,12 @@ class Parser:
                 elif self._at(T.LET):
                     items.append(self._let())
                 else:
-                    self._fail(f"expected 'fn' or 'let' at top level, found {self.tok.describe()}")
+                    self._fail(
+                        f"expected 'fn' or 'let' at top level, found {self.tok.describe()}",
+                        code="E0101",
+                        label="expected a function or a global",
+                        help="top-level code is either 'fn name(...) -> T { ... }' or 'let name: T = value;'",
+                    )
             except ParseError:
                 if self.pos == start:
                     self._advance()
@@ -133,8 +173,14 @@ class Parser:
                 length = size.value
             self._expect(T.RBRACKET, "']'")
             return ArrayType(Type.from_name(elem_tok.text), length)
-        tok = self._expect(T.TYPE, "a type")
-        return Type.from_name(tok.text)
+        if self._at(T.TYPE):
+            return Type.from_name(self._advance().text)
+        self._fail(f"expected a type, found {self.tok.describe()}", label="expected a type", help=TYPE_HELP)
+
+    def _type_and_span(self) -> tuple[Ty, Span]:
+        first = self.tok.span
+        ty = self._type()
+        return ty, first.to(self.prev.span)
 
     def _function(self) -> A.Function:
         start = self._expect(T.FN, "'fn'")
@@ -145,12 +191,16 @@ class Parser:
             while True:
                 pname = self._expect(T.IDENT, "parameter name")
                 self._expect(T.COLON, "':' after parameter name")
-                params.append(A.Param(pname.text, self._type(), pname.span))
+                ty, ty_span = self._type_and_span()
+                params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span))
                 if not self._accept(T.COMMA):
                     break
         self._expect(T.RPAREN, "')'")
-        ret = self._type() if self._accept(T.ARROW) else Type.VOID
-        return A.Function(name.text, params, ret, self._block(), start.span)
+        ret: Ty = Type.VOID
+        ret_span = Span(0, 0)
+        if self._accept(T.ARROW):
+            ret, ret_span = self._type_and_span()
+        return A.Function(name.text, params, ret, self._block(), start.span, name_span=name.span, ret_span=ret_span)
 
     # ---- statements ----
 
@@ -162,8 +212,8 @@ class Parser:
                 body.append(self._statement())
             except ParseError:
                 self._sync_statement()
-        self._expect(T.RBRACE, "'}'")
-        return A.Block(start.span, body)
+        end = self._expect(T.RBRACE, "'}'")
+        return A.Block(start.span, body, end_span=end.span)
 
     def _statement(self) -> A.Stmt:
         match self.tok.kind:
@@ -201,20 +251,26 @@ class Parser:
         start = self._expect(T.LET, "'let'")
         name = self._expect(T.IDENT, "variable name")
         self._expect(T.COLON, "':' and a type after the variable name")
-        declared = self._type()
+        declared, type_span = self._type_and_span()
         self._expect(T.ASSIGN, "'=' (variables must be initialised)")
         init = self._expression()
         if terminated:
             self._expect(T.SEMICOLON, "';'")
-        return A.Let(start.span, name.text, declared, init)
+        return A.Let(start.span, name.text, declared, init, name_span=name.span, type_span=type_span)
 
     def _simple(self) -> A.Assign | A.ExprStmt:
         """An assignment or an expression, without the trailing ';'."""
         expr = self._expression()
         if self.tok.kind in ASSIGN_OPS:
             op_tok = self._advance()
-            if not isinstance(expr, (A.Name, A.Index)):
-                self._fail("left side of an assignment must be a variable or an array element", expr.span)
+            if not isinstance(expr, A.Name | A.Index):
+                self._fail(
+                    "left side of an assignment must be a variable or an array element",
+                    expr.span,
+                    code="E0102",
+                    label="can't assign to this",
+                    help="the left side must be a variable or an array element, like x or a[i]",
+                )
             return A.Assign(expr.span, expr, ASSIGN_OPS[op_tok.kind], self._expression())
         return A.ExprStmt(expr.span, expr)
 
@@ -249,7 +305,7 @@ class Parser:
         while (power := INFIX.get(self.tok.kind, 0)) > min_power:
             op = self._advance()
             right = self._expression(power)  # left-associative
-            left = A.Binary(op.span, op.text, left, right)
+            left = A.Binary(left.span.to(right.span), op.text, left, right, op_span=op.span)
         return left
 
     def _prefix(self) -> A.Expr:
@@ -259,13 +315,15 @@ class Parser:
         if tok.kind is T.MINUS and self._peek().kind in (T.INT, T.FLOAT):
             self._advance()
             num = self._advance()
+            span = tok.span.to(num.span)
             if isinstance(num.value, int):
-                return self._postfix(A.IntLit(tok.span, -num.value))
+                return self._postfix(A.IntLit(span, -num.value))
             assert isinstance(num.value, float)
-            return self._postfix(A.FloatLit(tok.span, -num.value))
+            return self._postfix(A.FloatLit(span, -num.value))
         if tok.kind in (T.MINUS, T.BANG):
             self._advance()
-            return A.Unary(tok.span, tok.text, self._expression(PREFIX_POWER))
+            operand = self._expression(PREFIX_POWER)
+            return A.Unary(tok.span.to(operand.span), tok.text, operand, op_span=tok.span)
         return self._postfix(self._primary())
 
     def _postfix(self, expr: A.Expr) -> A.Expr:
@@ -273,14 +331,26 @@ class Parser:
             op = self._advance()
             if op.kind is T.LBRACKET:
                 if not isinstance(expr, A.Name):
-                    self._fail("only array variables can be indexed", op.span)
+                    self._fail(
+                        "only array variables can be indexed",
+                        expr.span,
+                        code="E0103",
+                        label="not an array variable",
+                        help="index an array variable directly, like a[i]; copy the value into a variable first",
+                    )
                 index = self._expression()
-                self._expect(T.RBRACKET, "']'")
-                expr = A.Index(op.span, expr, index)
+                close = self._expect(T.RBRACKET, "']'")
+                expr = A.Index(expr.span.to(close.span), expr, index)
                 continue
-            if not isinstance(expr, (A.Name, A.Index)):
-                self._fail(f"'{op.text}' needs a variable or an array element", op.span)
-            expr = A.IncDec(expr.span, op.text, expr)
+            if not isinstance(expr, A.Name | A.Index):
+                self._fail(
+                    f"'{op.text}' needs a variable or an array element",
+                    expr.span.to(op.span),
+                    code="E0103",
+                    label=f"can't apply '{op.text}' here",
+                    help=f"'{op.text}' works on a variable or an array element, like x{op.text} or a[i]{op.text}",
+                )
+            expr = A.IncDec(expr.span.to(op.span), op.text, expr)
         return expr
 
     def _primary(self) -> A.Expr:
@@ -299,39 +369,59 @@ class Parser:
                 return A.BoolLit(tok.span, tok.kind is T.TRUE)
             case T.IDENT:
                 if self._accept(T.LPAREN):
-                    return A.Call(tok.span, tok.text, self._arguments())
+                    args = self._arguments()
+                    return A.Call(tok.span.to(self.prev.span), tok.text, args)
                 return A.Name(tok.span, tok.text)
             case T.TYPE if self._at(T.LPAREN):
                 self._advance()
                 args = self._arguments()
+                span = tok.span.to(self.prev.span)
                 if len(args) != 1:
-                    self._fail(f"cast to {tok.text} takes exactly one argument", tok.span)
-                return A.Cast(tok.span, Type.from_name(tok.text), args[0])
+                    self._fail(
+                        f"cast to {tok.text} takes exactly one argument",
+                        span,
+                        code="E0104",
+                        label=f"{len(args)} arguments given",
+                        help=f"write one value to convert, like {tok.text}(x)",
+                    )
+                return A.Cast(span, Type.from_name(tok.text), args[0])
             case T.LPAREN:
                 expr = self._expression()
-                self._expect(T.RPAREN, "')'")
+                close = self._expect(T.RPAREN, "')'")
+                expr.span = tok.span.to(close.span)  # the parentheses belong to the expression
                 return expr
             case T.LBRACKET:
                 return self._array_literal(tok)
         if tok.kind is not T.EOF:
             self.pos -= 1  # leave the bad token for error recovery to skip
-        self._fail(f"expected an expression, found {tok.describe()}", tok.span)
+        self._fail(
+            f"expected an expression, found {tok.describe()}",
+            tok.span,
+            label="expected an expression",
+        )
 
     def _array_literal(self, start: Token) -> A.Expr:
         """[a, b, c] or [value; count]; the opening bracket is consumed."""
-        if self._accept(T.RBRACKET):
-            self._fail("an array literal needs at least one element", start.span)
+        if self._at(T.RBRACKET):
+            end = self._advance()
+            self._fail(
+                "an array literal needs at least one element",
+                start.span.to(end.span),
+                code="E0103",
+                label="empty array literal",
+                help="an array has at least one element: [0] or [0; 8]",
+            )
         first = self._expression()
         if self._accept(T.SEMICOLON):
             count = self._expect(T.INT, "the repeat count")
             assert isinstance(count.value, int)
-            self._expect(T.RBRACKET, "']'")
-            return A.ArrayRepeat(start.span, first, count.value)
+            close = self._expect(T.RBRACKET, "']'")
+            return A.ArrayRepeat(start.span.to(close.span), first, count.value)
         elements = [first]
         while self._accept(T.COMMA):
             elements.append(self._expression())
-        self._expect(T.RBRACKET, "']'")
-        return A.ArrayLit(start.span, elements)
+        close = self._expect(T.RBRACKET, "']'")
+        return A.ArrayLit(start.span.to(close.span), elements)
 
     def _arguments(self) -> list[A.Expr]:
         args: list[A.Expr] = []

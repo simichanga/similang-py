@@ -1,0 +1,12 @@
+error[E0206]: 'pick' can reach the end without returning a value
+ --> missing_return.simi:5:1
+  |
+1 | fn pick(x: int) -> int {
+  |                    --- expected int because of this return type
+...
+5 | }
+  | ^ reaches the end without returning a value of type int
+  |
+  = help: end the function with a return, or make every branch return a value
+
+error: aborting due to 1 previous error

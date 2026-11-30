@@ -1,0 +1,55 @@
+error[E0202]: variable 'y' expects int, found float
+ --> several_errors.simi:7:18
+  |
+7 |     let y: int = half(flag);
+  |            ---   ^^^^^^^^^^ expected int, found float
+  |            |
+  |            expected due to this type
+  |
+  = note: converting a float to an int truncates toward zero and saturates at the limits
+help: convert it explicitly with int(...)
+  |
+7 |     let y: int = int(half(flag));
+  |                  ++++          +
+
+error[E0202]: argument 1 of 'half' expects float, found bool
+ --> several_errors.simi:7:23
+  |
+1 | fn half(x: float) -> float {
+  |         - parameter declared here
+...
+7 |     let y: int = half(flag);
+  |                       ^^^^ expected float, found bool
+help: convert it explicitly with float(...)
+  |
+7 |     let y: int = half(float(flag));
+  |                       ++++++    +
+
+error[E0213]: format string expects 1 argument(s), 2 given
+ --> several_errors.simi:8:12
+  |
+8 |     printf("%d\n", y, y);
+  |            ^^^^^^     - no placeholder for this argument
+  |            |
+  |            expects 1 argument(s)
+
+error[E0207]: 'break' outside of a loop
+ --> several_errors.simi:9:5
+  |
+9 |     break;
+  |     ^^^^^ not inside a loop
+  |
+  = help: break and continue only work inside while and for loops
+
+error[E0206]: 'main' can reach the end without returning a value
+  --> several_errors.simi:10:1
+   |
+ 5 | fn main() -> int {
+   |              --- expected int because of this return type
+...
+10 | }
+   | ^ reaches the end without returning a value of type int
+   |
+   = help: end the function with a return, or make every branch return a value
+
+error: aborting due to 5 previous errors

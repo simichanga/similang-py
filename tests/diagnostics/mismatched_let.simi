@@ -1,0 +1,4 @@
+fn main() -> int {
+    let n: int = 2.5;
+    return n;
+}

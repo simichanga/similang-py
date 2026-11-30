@@ -24,8 +24,9 @@ def test_check_reports_errors_with_location(tmp_path: Path) -> None:
     src.write_text("fn main() -> int {\n    return nope;\n}\n")
     proc = similang("check", str(src))
     assert proc.returncode == 1
-    assert f"{src}:2:12: error: undefined variable 'nope'" in proc.stderr
-    assert "^" in proc.stderr
+    assert "error[E0200]: undefined variable 'nope'" in proc.stderr
+    assert f"--> {src}:2:12" in proc.stderr
+    assert "^^^^ not found in this scope" in proc.stderr
 
 
 def test_warnings_dont_fail_the_build(tmp_path: Path) -> None:
@@ -33,7 +34,7 @@ def test_warnings_dont_fail_the_build(tmp_path: Path) -> None:
     src.write_text("fn main() -> int {\n    1 + 1;\n    return 0;\n}\n")
     proc = similang("check", str(src))
     assert proc.returncode == 0
-    assert "warning: expression result is unused" in proc.stderr
+    assert "warning[W0002]: expression result is unused" in proc.stderr
 
 
 def test_missing_file() -> None:

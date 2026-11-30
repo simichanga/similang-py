@@ -1,0 +1,15 @@
+error[E0202]: variable 'n' expects int, found float
+ --> mismatched_let.simi:2:18
+  |
+2 |     let n: int = 2.5;
+  |            ---   ^^^ expected int, found float
+  |            |
+  |            expected due to this type
+  |
+  = note: converting a float to an int truncates toward zero and saturates at the limits
+help: convert it explicitly with int(...)
+  |
+2 |     let n: int = int(2.5);
+  |                  ++++   +
+
+error: aborting due to 1 previous error

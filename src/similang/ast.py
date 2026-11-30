@@ -30,6 +30,7 @@ class Symbol:
     ty: Ty
     span: Span
     params: list[Ty] = field(default_factory=list)
+    param_spans: list[Span] = field(default_factory=list)  # where each parameter is declared
 
     @property
     def is_variable(self) -> bool:
@@ -75,6 +76,7 @@ class Name(Expr):
 class Unary(Expr):
     op: str  # "-" or "!"
     operand: Expr
+    op_span: Span = field(default=NO_SPAN, kw_only=True)
 
 
 @dataclass(eq=False)
@@ -82,6 +84,7 @@ class Binary(Expr):
     op: str  # arithmetic, comparison, "&&" or "||"
     left: Expr
     right: Expr
+    op_span: Span = field(default=NO_SPAN, kw_only=True)
 
 
 @dataclass(eq=False)
@@ -143,6 +146,7 @@ class Stmt:
 @dataclass(eq=False)
 class Block(Stmt):
     body: list[Stmt]
+    end_span: Span = field(default=NO_SPAN, kw_only=True)  # the closing brace
 
 
 @dataclass(eq=False)
@@ -150,6 +154,8 @@ class Let(Stmt):
     name: str
     declared: Ty
     init: Expr
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    type_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
 
 
@@ -209,6 +215,7 @@ class Param:
     name: str
     ty: Ty
     span: Span
+    type_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
 
 
@@ -219,6 +226,8 @@ class Function:
     ret: Ty
     body: Block
     span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    ret_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
 
 

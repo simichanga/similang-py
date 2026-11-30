@@ -100,8 +100,14 @@ def test_one_mistake_one_error() -> None:
 def test_diagnostic_rendering() -> None:
     source = "fn main() -> int {\n    return 1 + true;\n}\n"
     text = diagnostics_of(source).render(source, "demo.simi")
-    assert text.splitlines() == [
-        "demo.simi:2:14: error: can't apply '+' to int and bool",
-        "        return 1 + true;",
-        "                 ^",
+    assert text.splitlines()[:9] == [
+        "error[E0203]: can't apply '+' to int and bool",
+        " --> demo.simi:2:14",
+        "  |",
+        "2 |     return 1 + true;",
+        "  |            - ^ ---- bool",
+        "  |            | |",
+        "  |            | no '+' for int and bool",
+        "  |            int",
+        "  |",
     ]

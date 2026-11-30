@@ -1,0 +1,11 @@
+error[E0208]: 'x' is already defined at line 2
+ --> duplicate_name.simi:3:9
+  |
+2 |     let x: int = 1;
+  |         - first defined here
+3 |     let x: int = 2;
+  |         ^ 'x' is defined again here
+  |
+  = help: rename one of them; an inner block is allowed to reuse a name
+
+error: aborting due to 1 previous error

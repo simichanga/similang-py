@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from similang import __version__
+from similang.catalog import explain
 from similang.compiler import (
     BuildOptions,
     Compilation,
@@ -21,7 +23,7 @@ from similang.compiler import (
     link,
     run_jit,
 )
-from similang.diagnostics import CompileError, Diagnostics, Span
+from similang.diagnostics import CompileError, Diagnostics, SourceMap, Span
 from similang.lexer import tokenize
 from similang.pgo import Objective, decide
 from similang.profile import AppliedProfile, Profile, ProfileError
@@ -33,6 +35,12 @@ USAGE_ARGS = "program arguments (integers) go after --, e.g. similang run prog.s
 
 class UsageError(Exception):
     pass
+
+
+def _show(diags: Diagnostics, sources: SourceMap | str, filename: str = "<input>") -> None:
+    """Print diagnostics to stderr, in colour when stderr is a terminal."""
+    color = sys.stderr.isatty() and "NO_COLOR" not in os.environ
+    print(diags.render(sources, filename, color), file=sys.stderr)
 
 
 def _tree(node: Any) -> Any:
@@ -92,6 +100,8 @@ def _parser() -> argparse.ArgumentParser:
     tun.add_argument("-o", dest="output", type=Path, help="settings path (default: FILE.tuned.json)")
 
     add("check", "type-check only", opt_default=None)
+    explain_cmd = sub.add_parser("explain", help="explain an error or warning code, such as E0202")
+    explain_cmd.add_argument("code", help="the code shown in brackets after error or warning")
     dump = add("dump", "print an intermediate form", opt_default=0)
     dump.add_argument("form", nargs="?", choices=("tokens", "ast", "llvm"), default="llvm")
     add_pgo(dump)
@@ -153,6 +163,12 @@ def main(argv: list[str] | None = None) -> int:
 def _main(argv: list[str]) -> int:
     argv, program_args = _split_program_args(argv)
     args = _parser().parse_args(argv)
+    if args.command == "explain":
+        text = explain(args.code)
+        if text is None:
+            raise UsageError(f"no explanation for {args.code!r}; codes look like E0202 or W0001")
+        print(text, end="")
+        return 0
     try:
         source = args.file.read_text(encoding="utf-8")
     except OSError as e:
@@ -164,16 +180,16 @@ def _main(argv: list[str]) -> int:
         for tok in tokenize(source, diags):
             print(f"{tok.span!s:>7}  {tok.kind.name:<14} {tok.text}")
         if diags.items:
-            print(diags.render(source, filename), file=sys.stderr)
+            _show(diags, source, filename)
         return 1 if diags.has_errors() else 0
 
     try:
         comp = frontend(source, filename)
     except CompileError as e:
-        print(e.diagnostics.render(source, filename), file=sys.stderr)
+        _show(e.diagnostics, e.sources or source, filename)
         return 1
     if comp.diagnostics.items:
-        print(comp.diagnostics.render(source, filename), file=sys.stderr)
+        _show(comp.diagnostics, comp.sources)
 
     if args.command == "check":
         return 0

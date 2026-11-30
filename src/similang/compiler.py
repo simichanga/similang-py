@@ -17,7 +17,7 @@ import llvmlite.binding as llvm
 
 from similang import ast as A
 from similang.codegen import COUNTERS, START_FUNCTION, Options, generate
-from similang.diagnostics import CompileError, Diagnostics
+from similang.diagnostics import CompileError, Diagnostics, SourceMap
 from similang.lexer import tokenize
 from similang.parser import parse
 from similang.pgo import Decisions, Objective, Pipeline, decide
@@ -29,6 +29,7 @@ from similang.sema import check
 class Compilation:
     source: str
     filename: str
+    sources: SourceMap = field(default_factory=SourceMap)
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
     program: A.Program | None = None
 
@@ -71,13 +72,17 @@ def target_machine(opt_level: int = 2, jit: bool = False) -> llvm.TargetMachine:
 def frontend(source: str, filename: str = "<input>") -> Compilation:
     """Lex, parse and check. Raises CompileError if anything is wrong."""
     comp = Compilation(source, filename)
-    tokens = tokenize(source, comp.diagnostics)
+    file = comp.sources.add(filename, source)
+    tokens = tokenize(source, comp.diagnostics, file)
+    if comp.diagnostics.has_errors():
+        # a broken token stream would only make the parser invent errors
+        raise CompileError(comp.diagnostics, comp.sources)
     program = parse(tokens, comp.diagnostics)
     if comp.diagnostics.has_errors():
-        raise CompileError(comp.diagnostics)
+        raise CompileError(comp.diagnostics, comp.sources)
     check(program, comp.diagnostics)
     if comp.diagnostics.has_errors():
-        raise CompileError(comp.diagnostics)
+        raise CompileError(comp.diagnostics, comp.sources)
     comp.program = program
     return comp
 

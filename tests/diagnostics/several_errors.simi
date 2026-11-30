@@ -1,0 +1,10 @@
+fn half(x: float) -> float {
+    return x / 2;
+}
+
+fn main() -> int {
+    let flag: bool = true;
+    let y: int = half(flag);
+    printf("%d\n", y, y);
+    break;
+}

@@ -1,0 +1,9 @@
+fn pick(x: int) -> int {
+    if x > 0 {
+        return 1;
+    }
+}
+
+fn main() -> int {
+    return pick(1);
+}

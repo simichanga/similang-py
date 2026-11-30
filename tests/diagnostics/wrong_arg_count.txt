@@ -1,0 +1,12 @@
+error[E0205]: 'add' takes 2 argument(s), 3 given
+ --> wrong_arg_count.simi:6:12
+  |
+1 | fn add(a: int, b: int) -> int {
+  |    --- 'add' is defined here
+...
+6 |     return add(1, 2, 3);
+  |            ^^^^^^^^^^^^ expected 2 argument(s), found 3
+  |                      |
+  |                      unexpected argument
+
+error: aborting due to 1 previous error

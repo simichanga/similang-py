@@ -1,0 +1,98 @@
+"""Array storage: globals, locals, parameters, and bounds-checked element access."""
+
+from __future__ import annotations
+
+import math
+
+from llvmlite import ir
+
+from similang import ast as A
+from similang.codegen.base import CodeGenBase
+from similang.codegen.consts import (
+    I32,
+    LLVM_TYPES,
+    ArrayStorage,
+)
+from similang.types import ArrayType, Ty, Type
+
+
+class ArrayMixin(CodeGenBase):
+    @staticmethod
+    def _param_types(ty: Ty) -> list[ir.Type]:
+        if isinstance(ty, ArrayType):
+            return [ir.PointerType(LLVM_TYPES[ty.element]), I32]  # base pointer, length
+        return [LLVM_TYPES[ty]]
+
+    def _global_array(self, let: A.Let) -> ArrayStorage:
+        decl = let.declared
+        assert isinstance(decl, ArrayType) and decl.length is not None
+        arr_ty = ir.ArrayType(LLVM_TYPES[decl.element], decl.length)
+        gv = ir.GlobalVariable(self.module, arr_ty, name=let.name)
+        gv.linkage = "internal"
+        init = let.init
+        if isinstance(init, A.ArrayLit):
+            gv.initializer = ir.Constant(arr_ty, [self._constant(el) for el in init.elements])
+        else:
+            assert isinstance(init, A.ArrayRepeat)
+            value = self._constant(init.value)
+            zero = value.constant == 0 and not (decl.element is Type.FLOAT and math.copysign(1.0, value.constant) < 0)
+            gv.initializer = ir.Constant(arr_ty, None) if zero else ir.Constant(arr_ty, [value] * decl.length)
+        zero_idx = ir.Constant(I32, 0)
+        return ArrayStorage(gv.gep([zero_idx, zero_idx]), ir.Constant(I32, decl.length))
+
+    def _local_array(self, stmt: A.Let, decl: ArrayType) -> ArrayStorage:
+        assert self._allocas is not None and decl.length is not None
+        slot = self._allocas.alloca(ir.ArrayType(LLVM_TYPES[decl.element], decl.length), name=stmt.name)
+        zero = ir.Constant(I32, 0)
+        base = self.b.gep(slot, [zero, zero], inbounds=True)
+        length = ir.Constant(I32, decl.length)
+        init = stmt.init
+        if isinstance(init, A.ArrayLit):
+            for i, el in enumerate(init.elements):
+                value = self._expr(el)
+                self.b.store(value, self.b.gep(base, [ir.Constant(I32, i)], inbounds=True))
+        else:
+            assert isinstance(init, A.ArrayRepeat)
+            self._fill(base, length, self._expr(init.value))
+        return ArrayStorage(base, length)
+
+    def _fill(self, base: ir.Value, length: ir.Value, value: ir.Value) -> None:
+        """Store `value` into every element; LLVM turns the loop into a memset when it can."""
+        i = self._alloca(Type.INT, "fill.i")
+        self.b.store(ir.Constant(I32, 0), i)
+        cond_bb = self.b.append_basic_block("fill.cond")
+        body_bb = self.b.append_basic_block("fill.body")
+        end_bb = self.b.append_basic_block("fill.end")
+        self.b.branch(cond_bb)
+        self.b.position_at_end(cond_bb)
+        idx = self.b.load(i)
+        self.b.cbranch(self.b.icmp_signed("<", idx, length), body_bb, end_bb)
+        self.b.position_at_end(body_bb)
+        self.b.store(value, self.b.gep(base, [idx], inbounds=True))
+        self.b.store(self.b.add(idx, ir.Constant(I32, 1)), i)
+        self.b.branch(cond_bb)
+        self.b.position_at_end(end_bb)
+
+    def _element_ptr(self, ix: A.Index) -> ir.Value:
+        """Address of a[i], after checking i against the length."""
+        assert ix.array.sym is not None
+        storage = self.values[ix.array.sym]
+        assert isinstance(storage, ArrayStorage)
+        index = self._expr(ix.index)
+        b = self.b
+        bad_bb = b.append_basic_block("index.bad")
+        ok_bb = b.append_basic_block("index.ok")
+        # one unsigned compare also rejects negative indices
+        self._cold_branch(b, b.icmp_unsigned(">=", index, storage.length), bad_bb, ok_bb)
+        b.position_at_end(bad_bb)
+        fmt = "runtime error: index %d is out of bounds for an array of length %d on line %d\n"
+        b.call(self._error("index", fmt, 3), [index, storage.length, ir.Constant(I32, ix.span.line)])
+        b.unreachable()
+        b.position_at_end(ok_bb)
+        return b.gep(storage.base, [index], inbounds=True)
+
+    def _place_ptr(self, place: A.Place) -> ir.Value:
+        if isinstance(place, A.Index):
+            return self._element_ptr(place)
+        assert place.sym is not None
+        return self._slot(place.sym)

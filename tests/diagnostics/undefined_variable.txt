@@ -1,0 +1,11 @@
+error[E0200]: undefined variable 'cnt'
+ --> undefined_variable.simi:3:12
+  |
+3 |     return cnt;
+  |            ^^^ not found in this scope
+help: a variable with a similar name exists: 'count'
+  |
+3 |     return count;
+  |            ~~~~~
+
+error: aborting due to 1 previous error

@@ -15,9 +15,10 @@ def _is_ident_char(ch: str) -> bool:
 
 
 class Lexer:
-    def __init__(self, source: str, diags: Diagnostics) -> None:
+    def __init__(self, source: str, diags: Diagnostics, file: int = 0) -> None:
         self.src = source
         self.diags = diags
+        self.file = file
         self.i = 0
         self.line = 1
         self.line_start = 0
@@ -32,7 +33,7 @@ class Lexer:
 
     def _span(self, at: int | None = None) -> Span:
         pos = self.i if at is None else at
-        return Span(self.line, pos - self.line_start + 1)
+        return Span(self.line, pos - self.line_start + 1, 1, self.file)
 
     def _peek(self, ahead: int = 0) -> str:
         j = self.i + ahead
@@ -61,7 +62,9 @@ class Lexer:
                 while self.i < len(self.src) and not (self._peek() == "*" and self._peek(1) == "/"):
                     self._advance()
                 if self.i >= len(self.src):
-                    self.diags.error("unterminated block comment", start)
+                    self.diags.error(
+                        "unterminated block comment", Span(start.line, start.col, 2, start.file), code="E0004"
+                    ).primary("this comment is never closed").help("end it with */")
                     return
                 self._advance()
                 self._advance()
@@ -69,6 +72,14 @@ class Lexer:
                 return
 
     def _next(self) -> Token:
+        """The next token, with a span that covers all of its text."""
+        tok = self._scan()
+        length = max(len(tok.text), 1)
+        if tok.span.length == length:
+            return tok
+        return Token(tok.kind, tok.text, Span(tok.span.line, tok.span.col, length, tok.span.file), tok.value)
+
+    def _scan(self) -> Token:
         self._skip_trivia()
         span = self._span()
         if self.i >= len(self.src):
@@ -87,8 +98,8 @@ class Lexer:
                 return Token(kind, text, span)
 
         self._advance()
-        self.diags.error(f"unexpected character {ch!r}", span)
-        return self._next()
+        self.diags.error(f"unexpected character {ch!r}", span, code="E0001")
+        return self._scan()
 
     def _identifier(self, span: Span) -> Token:
         start = self.i
@@ -119,7 +130,9 @@ class Lexer:
                     self._advance()
         text = self.src[start : self.i]
         if _is_ident_start(self._peek()):
-            self.diags.error(f"invalid suffix on number {text!r}", self._span())
+            self.diags.error(f"invalid suffix on number {text!r}", self._span(), code="E0005").help(
+                "put a space or an operator between a number and a name"
+            )
         if is_float:
             return Token(T.FLOAT, text, span, float(text))
         return Token(T.INT, text, span, int(text))
@@ -131,7 +144,11 @@ class Lexer:
         while True:
             ch = self._peek()
             if ch == "" or ch == "\n":
-                self.diags.error("unterminated string literal", span)
+                self.diags.error(
+                    "unterminated string literal",
+                    Span(span.line, span.col, max(self.i - start, 1), span.file),
+                    code="E0002",
+                ).primary("this string is never closed").help('add a closing " before the end of the line')
                 break
             self._advance()
             if ch == '"':
@@ -143,11 +160,15 @@ class Lexer:
                     self._advance()
                     out.append(ESCAPES[esc])
                 else:
-                    self.diags.error(f"unknown escape sequence '\\{esc}'", esc_span)
+                    self.diags.error(
+                        f"unknown escape sequence '\\{esc}'",
+                        Span(esc_span.line, esc_span.col, 2, esc_span.file),
+                        code="E0003",
+                    ).help('the escapes are \\n \\t \\r \\0 \\\\ and \\"')
                 continue
             out.append(ch)
         return Token(T.STRING, self.src[start : self.i], span, "".join(out))
 
 
-def tokenize(source: str, diags: Diagnostics) -> list[Token]:
-    return Lexer(source, diags).tokenize()
+def tokenize(source: str, diags: Diagnostics, file: int = 0) -> list[Token]:
+    return Lexer(source, diags, file).tokenize()

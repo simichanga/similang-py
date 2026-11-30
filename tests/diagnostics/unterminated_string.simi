@@ -1,0 +1,4 @@
+fn main() -> int {
+    printf("hello
+    return 0;
+}

@@ -58,6 +58,27 @@ def test_precedence_and_associativity() -> None:
     assert shape(first_expr("int(x) + i++")) == "(int(x) + i++)"
 
 
+def test_expression_spans_cover_the_whole_expression() -> None:
+    e = first_expr("(1 + 2) * f(3)")
+    assert isinstance(e, A.Binary)
+    # return is at column 20, so the expression starts at column 27
+    assert (e.span.col, e.span.length) == (27, 14)
+    assert e.op_span.col == 35  # the '*'
+    assert (e.left.span.col, e.left.span.length) == (27, 7)  # "(1 + 2)", parentheses included
+    assert (e.right.span.col, e.right.span.length) == (37, 4)  # "f(3)"
+
+
+def test_names_and_types_have_spans() -> None:
+    fn = parse_ok("fn pick(x: [int]) -> int { let y: int = 1; return y; }").functions[0]
+    assert (fn.name_span.col, fn.name_span.length) == (4, 4)
+    assert (fn.ret_span.col, fn.ret_span.length) == (22, 3)
+    assert fn.params[0].type_span.length == 5  # "[int]"
+    let = fn.body.body[0]
+    assert isinstance(let, A.Let)
+    assert (let.name_span.length, let.type_span.length) == (1, 3)
+    assert fn.body.end_span.col == 54  # the closing brace
+
+
 def test_negative_literals_are_folded() -> None:
     e = first_expr("-2147483648")
     assert isinstance(e, A.IntLit) and e.value == -2147483648

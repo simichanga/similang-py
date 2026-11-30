@@ -1,0 +1,9 @@
+warning[W0001]: unreachable code
+ --> unreachable.simi:3:5
+  |
+2 |     return 1;
+  |     ------ nothing after this statement ever runs
+3 |     let unused: int = 2;
+  |     ^^^ unreachable statement
+
+warning: 1 warning emitted
