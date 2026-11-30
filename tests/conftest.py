@@ -1,25 +1,58 @@
-import types
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
+
 import pytest
 
-from util.debug import dump_ast, dump_ir, dump_tokens
-from util.config import Config
+from similang.compiler import compile_source, frontend, run_jit
+from similang.diagnostics import CompileError, Diagnostics
 
-# Optional: enable debug flags globally in tests by environment,
-# or leave it controlled per-test via fixture.
-Config.DEBUG = True
+ROOT = Path(__file__).resolve().parent.parent
 
-def pytest_runtest_makereport(item, call):
+
+def diagnostics_of(source: str) -> Diagnostics:
+    try:
+        return frontend(source).diagnostics
+    except CompileError as e:
+        return e.diagnostics
+
+
+def errors_of(source: str) -> list[str]:
+    return [d.message for d in diagnostics_of(source).errors]
+
+
+def warnings_of(source: str) -> list[str]:
+    return [d.message for d in diagnostics_of(source).warnings]
+
+
+def similang(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "similang", *args],
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        timeout=120,
+    )
+
+
+RunFn = Callable[..., tuple[int, str]]
+
+
+@pytest.fixture
+def run(capfd: pytest.CaptureFixture[str]) -> RunFn:
+    """Compile and JIT a program in-process; returns (exit code, stdout).
+
+    The generated code writes through C stdio, so this captures at the file
+    descriptor level rather than through sys.stdout.
     """
-    Standard helper hook that stores the test's report objects on the test item.
-    This lets fixtures see whether the test passed/failed in their teardown.
-    """
-    # This hook needs to yield to get the report in newer pytest versions,
-    # but the simple pattern below is often used. If using pytest >=7, the simpler
-    # not-yield form works as pytest will call it with the `call` argument.
-    # The following pattern is robust across pytest versions:
-    outcome = yield from getattr(pytest, "_pytest_internal", lambda *a, **k: None)() if False else None  # no-op for static analyzers
-    # The 'yield from' above is just an annotation-safe no-op; the actual hook body below:
-    # (Note: if you hit a "yield outside generator" error, use the simple non-generator form:
-    #     rep = item.config.hook.pytest_report_teststatus(item=item, call=call)
-    # but the implementation below uses the typical pattern.)
+
+    def _run(source: str, opt: int = 2) -> tuple[int, str]:
+        module = compile_source(source, opt_level=opt)
+        capfd.readouterr()
+        code = run_jit(module, opt)
+        return code, capfd.readouterr().out
+
+    return _run

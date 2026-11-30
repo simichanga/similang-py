@@ -1,0 +1,17 @@
+fn main() -> int {
+    printf("%d %d %d\n", 2 + 3 * 4, (2 + 3) * 4, 20 - 5 - 3);
+    printf("%d %d %d %d\n", 7 / 2, -7 / 2, 7 % 3, -7 % 3);
+
+    // overflow wraps, and INT_MIN / -1 is defined
+    let big: int = 2147483647;
+    big += 1;
+    printf("%d\n", big);
+    let m: int = -1;
+    printf("%d %d\n", big / m, big % m);
+
+    printf("%g %g %g\n", 1.5 * 4, 7 / 2.0, 10.0 - 0.25);
+    printf("%.3f\n", 5.5 % 2.0);
+    let x: float = 3;
+    printf("%g\n", x / 2);
+    return 0;
+}

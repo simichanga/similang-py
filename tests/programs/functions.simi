@@ -1,0 +1,41 @@
+// is_even and is_odd call each other before either is defined
+fn main() -> int {
+    printf("%d %d\n", is_even(10), is_odd(7));
+    greet(3);
+    printf("%g\n", average(3, 4));
+    printf("%d\n", gcd(1071, 462));
+    return 0;
+}
+
+fn is_even(n: int) -> bool {
+    if n == 0 {
+        return true;
+    }
+    return is_odd(n - 1);
+}
+
+fn is_odd(n: int) -> bool {
+    if n == 0 {
+        return false;
+    }
+    return is_even(n - 1);
+}
+
+fn greet(times: int) {
+    for (let i: int = 0; i < times; i++) {
+        printf("hello %d\n", i);
+    }
+}
+
+fn average(a: float, b: float) -> float {
+    return (a + b) / 2;
+}
+
+fn gcd(a: int, b: int) -> int {
+    while b != 0 {
+        let t: int = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}

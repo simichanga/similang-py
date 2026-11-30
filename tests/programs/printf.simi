@@ -1,0 +1,8 @@
+fn main() -> int {
+    printf("[%5d] [%-5d] [%05d]\n", 42, 42, 42);
+    printf("[%.3f] [%10.2f] [%e]\n", 3.14159, 2.5, 12345.678);
+    printf("[%s] [%c%c] [%x] [%X] [%o]\n", "text", 72, 105, 255, 255, 8);
+    printf("[%*d] [%.*f] 100%%\n", 6, 7, 2, 1.23456);
+    printf("tab\there, \"quoted\", back\\slash\n");
+    return 0;
+}

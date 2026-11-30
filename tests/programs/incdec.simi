@@ -1,0 +1,11 @@
+fn main() -> int {
+    let i: int = 5;
+    let old: int = i++;
+    printf("%d %d\n", old, i);
+    old = i--;
+    printf("%d %d\n", old, i);
+    let f: float = 1.5;
+    f++;
+    printf("%g\n", f);
+    return 0;
+}

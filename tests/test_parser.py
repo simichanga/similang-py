@@ -1,15 +1,109 @@
-from frontend.lexer import Lexer
-from frontend.parser import Parser
-from frontend.ast import Program, FunctionStatement, LetStatement
+from __future__ import annotations
 
-def test_parser_function_and_let():
-    src = 'let a: int = 5; fn main() -> int { return a; }'
-    lex = Lexer(src)
-    p = Parser(lex)
-    program = p.parse_program()
-    assert isinstance(program, Program)
-    # expecting two top-level statements: let, function
-    assert len(program.statements) == 2
-    assert isinstance(program.statements[0], LetStatement)
-    assert isinstance(program.statements[1], FunctionStatement)
-    assert p.errors == []
+from similang import ast as A
+from similang.diagnostics import Diagnostics
+from similang.lexer import tokenize
+from similang.parser import parse
+
+
+def parse_ok(source: str) -> A.Program:
+    diags = Diagnostics()
+    program = parse(tokenize(source, diags), diags)
+    assert not diags.items, diags.render(source)
+    return program
+
+
+def parse_errors(source: str) -> list[str]:
+    diags = Diagnostics()
+    parse(tokenize(source, diags), diags)
+    return [d.message for d in diags.errors]
+
+
+def first_expr(source: str) -> A.Expr:
+    fn = parse_ok(f"fn main() -> int {{ return {source}; }}").functions[0]
+    ret = fn.body.body[0]
+    assert isinstance(ret, A.Return) and ret.value is not None
+    return ret.value
+
+
+def shape(e: A.Expr) -> str:
+    """Fully parenthesised form, to check precedence and associativity."""
+    match e:
+        case A.Binary():
+            return f"({shape(e.left)} {e.op} {shape(e.right)})"
+        case A.Unary():
+            return f"({e.op}{shape(e.operand)})"
+        case A.IntLit() | A.FloatLit():
+            return str(e.value)
+        case A.BoolLit():
+            return str(e.value).lower()
+        case A.Name():
+            return e.name
+        case A.Call():
+            return f"{e.callee}({', '.join(shape(a) for a in e.args)})"
+        case A.Cast():
+            return f"{e.target}({shape(e.operand)})"
+        case A.IncDec():
+            return f"{e.target.name}{e.op}"
+    raise AssertionError(type(e))
+
+
+def test_precedence_and_associativity() -> None:
+    assert shape(first_expr("1 + 2 * 3 - 4")) == "((1 + (2 * 3)) - 4)"
+    assert shape(first_expr("a - b - c")) == "((a - b) - c)"
+    assert shape(first_expr("a < b == c > d")) == "((a < b) == (c > d))"
+    assert shape(first_expr("a || b && c")) == "(a || (b && c))"
+    assert shape(first_expr("!a && -b < c")) == "((!a) && ((-b) < c))"
+    assert shape(first_expr("(1 + 2) * f(3, x)")) == "((1 + 2) * f(3, x))"
+    assert shape(first_expr("int(x) + i++")) == "(int(x) + i++)"
+
+
+def test_negative_literals_are_folded() -> None:
+    e = first_expr("-2147483648")
+    assert isinstance(e, A.IntLit) and e.value == -2147483648
+
+
+def test_else_if_chain() -> None:
+    fn = parse_ok("fn main() -> int { if a { } else if b { } else { } return 0; }").functions[0]
+    stmt = fn.body.body[0]
+    assert isinstance(stmt, A.If)
+    assert isinstance(stmt.otherwise, A.If)
+    assert isinstance(stmt.otherwise.otherwise, A.Block)
+
+
+def test_for_header_parts_are_optional() -> None:
+    fn = parse_ok("fn main() -> int { for (;;) { break; } for (i = 0; i < 3; i += 1) { } return 0; }").functions[0]
+    forever, counted = fn.body.body[0], fn.body.body[1]
+    assert isinstance(forever, A.For) and forever.init is forever.cond is forever.step is None
+    assert isinstance(counted, A.For)
+    assert isinstance(counted.init, A.Assign) and isinstance(counted.step, A.Assign)
+
+
+def test_function_signature() -> None:
+    fn = parse_ok("fn f(a: int, b: float) { }").functions[0]
+    assert [(p.name, str(p.ty)) for p in fn.params] == [("a", "int"), ("b", "float")]
+    assert str(fn.ret) == "void"
+
+
+def test_recovers_and_reports_every_error() -> None:
+    errors = parse_errors(
+        """
+        fn main() -> int {
+            let x: int = ;
+            let y int = 2;
+            return 0
+        }
+        fn other() { 1 + ; }
+        """
+    )
+    assert len(errors) == 4, errors
+    assert "expected an expression" in errors[0]
+    assert "':' and a type" in errors[1]
+
+
+def test_assignment_needs_a_variable() -> None:
+    assert any("must be a variable" in e for e in parse_errors("fn main() -> int { 1 = 2; return 0; }"))
+
+
+def test_top_level_garbage() -> None:
+    assert any("expected 'fn' or 'let'" in e for e in parse_errors("return 1;"))

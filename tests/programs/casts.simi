@@ -1,0 +1,9 @@
+fn main() -> int {
+    printf("%d %d %d\n", int(3.9), int(-3.9), int(true));
+    // out of range saturates, NaN becomes 0
+    printf("%d %d %d\n", int(1e20), int(-1e20), int(0.0 / 0.0));
+    printf("%g %g\n", float(7), float(false));
+    printf("%d %d %d\n", bool(0), bool(-3), bool(0.5));
+    printf("%d\n", 0.0 / 0.0 != 0.0 / 0.0);
+    return 0;
+}

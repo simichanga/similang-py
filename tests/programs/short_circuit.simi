@@ -1,0 +1,18 @@
+fn yes(tag: int) -> bool {
+    printf("yes(%d) ", tag);
+    return true;
+}
+
+fn no(tag: int) -> bool {
+    printf("no(%d) ", tag);
+    return false;
+}
+
+fn main() -> int {
+    printf("-> %d\n", no(1) && yes(2));
+    printf("-> %d\n", yes(3) || no(4));
+    printf("-> %d\n", yes(5) && no(6));
+    printf("-> %d\n", no(7) || yes(8));
+    printf("-> %d\n", !no(9) && (no(10) || yes(11)));
+    return 0;
+}

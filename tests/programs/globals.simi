@@ -1,0 +1,19 @@
+// exit: 3
+let counter: int = 0;
+let rate: float = 2;
+let name: str = "similang";
+let verbose: bool = true;
+
+fn bump(by: int) {
+    counter += by;
+}
+
+fn main() -> int {
+    bump(5);
+    bump(-2);
+    rate *= 1.5;
+    if verbose {
+        printf("%s: counter=%d rate=%g\n", name, counter, rate);
+    }
+    return counter;
+}

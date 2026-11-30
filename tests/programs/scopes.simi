@@ -1,0 +1,15 @@
+let x: int = 1;
+
+fn main() -> int {
+    printf("%d\n", x);
+    let x: int = 2;
+    {
+        let x: int = 3;
+        printf("%d\n", x);
+    }
+    for (let x: int = 10; x < 11; x++) {
+        printf("%d\n", x);
+    }
+    printf("%d\n", x);
+    return 0;
+}
