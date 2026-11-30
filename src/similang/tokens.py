@@ -58,6 +58,7 @@ class T(Enum):
     COMMA = auto()
     SEMICOLON = auto()
     ARROW = auto()
+    FATARROW = auto()
     LPAREN = auto()
     RPAREN = auto()
     LBRACE = auto()
@@ -78,6 +79,8 @@ class T(Enum):
     FALSE = auto()
     AS = auto()
     STRUCT = auto()
+    ENUM = auto()
+    MATCH = auto()
 
     TYPE = auto()
 
@@ -100,6 +103,8 @@ KEYWORDS: dict[str, T] = {
     "not": T.BANG,
     "as": T.AS,
     "struct": T.STRUCT,
+    "enum": T.ENUM,
+    "match": T.MATCH,
 }
 
 
@@ -145,6 +150,7 @@ OPERATORS: list[tuple[str, T]] = sorted(
         (",", T.COMMA),
         (";", T.SEMICOLON),
         ("->", T.ARROW),
+        ("=>", T.FATARROW),
         ("(", T.LPAREN),
         (")", T.RPAREN),
         ("{", T.LBRACE),

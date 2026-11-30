@@ -18,7 +18,7 @@ from typing import NoReturn
 from similang import ast as A
 from similang.diagnostics import Diagnostics, Span
 from similang.tokens import T, Token
-from similang.types import ArrayType, StructType, Ty, Type, type_from_name
+from similang.types import ArrayType, NamedType, Ty, Type, type_from_name
 
 # binding power of each infix operator; higher binds tighter
 INFIX: dict[T, int] = {
@@ -60,7 +60,7 @@ ASSIGN_OPS = {
     T.SHR_ASSIGN: ">>=",
 }
 
-STATEMENT_STARTS = {T.LET, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, T.LBRACE}
+STATEMENT_STARTS = {T.LET, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, T.LBRACE, T.MATCH}
 
 # punctuation that is safe to suggest adding when it is missing
 INSERTABLE = {T.SEMICOLON: ";", T.RPAREN: ")", T.RBRACKET: "]", T.RBRACE: "}"}
@@ -147,7 +147,7 @@ class Parser:
     def _sync_item(self) -> None:
         depth = 0
         while not self._at(T.EOF):
-            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT):
+            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM):
                 return
             if self._at(T.LBRACE):
                 depth += 1
@@ -168,14 +168,16 @@ class Parser:
                     items.append(self._let())
                 elif self._at(T.STRUCT):
                     items.append(self._struct())
+                elif self._at(T.ENUM):
+                    items.append(self._enum())
                 else:
                     self._fail(
-                        f"expected 'fn', 'struct' or 'let' at top level, found {self.tok.describe()}",
+                        f"expected 'fn', 'struct', 'enum' or 'let' at top level, found {self.tok.describe()}",
                         code="E0101",
-                        label="expected a function, struct or global",
+                        label="expected a function, type or global",
                         help=(
-                            "top-level code is 'fn name(...) -> T { ... }', 'struct Name { field: T }' "
-                            "or 'let name: T = value;'"
+                            "top-level code is 'fn name(...) -> T { ... }', 'struct Name { field: T }', "
+                            "'enum Name { Variant(T) }' or 'let name: T = value;'"
                         ),
                     )
             except ParseError:
@@ -198,7 +200,7 @@ class Parser:
         if self._at(T.TYPE):
             return type_from_name(self._advance().text)
         if self._at(T.IDENT):
-            return StructType(self._advance().text)  # whether it exists is for the checker to say
+            return NamedType(self._advance().text)  # a struct or an enum; the checker says which
         self._fail(f"expected a type, found {self.tok.describe()}", label="expected a type", help=TYPE_HELP)
 
     def _type_and_span(self) -> tuple[Ty, Span]:
@@ -233,6 +235,29 @@ class Parser:
                 break
         end = self._expect(T.RBRACE, "'}' at the end of the struct")
         return A.StructDecl(name.text, fields, start.span.to(end.span), name_span=name.span)
+
+    def _enum(self) -> A.EnumDecl:
+        start = self._expect(T.ENUM, "'enum'")
+        name = self._expect(T.IDENT, "an enum name")
+        self._expect(T.LBRACE, "'{' after the enum name")
+        variants: list[A.VariantDecl] = []
+        while not self._at(T.RBRACE, T.EOF):
+            vname = self._expect(T.IDENT, "a variant name")
+            payload: list[Ty] = []
+            spans: list[Span] = []
+            if self._accept(T.LPAREN):
+                while not self._at(T.RPAREN, T.EOF):
+                    ty, ty_span = self._type_and_span()
+                    payload.append(ty)
+                    spans.append(ty_span)
+                    if not self._accept(T.COMMA):
+                        break
+                self._expect(T.RPAREN, "')' after the variant's types")
+            variants.append(A.VariantDecl(vname.text, payload, vname.span, name_span=vname.span, payload_spans=spans))
+            if not self._accept(T.COMMA):
+                break
+        end = self._expect(T.RBRACE, "'}' at the end of the enum")
+        return A.EnumDecl(name.text, variants, start.span.to(end.span), name_span=name.span)
 
     def _function(self) -> A.Function:
         start = self._expect(T.FN, "'fn'")
@@ -279,6 +304,8 @@ class Parser:
                 return self._let()
             case T.IF:
                 return self._if()
+            case T.MATCH:
+                return self._match()
             case T.WHILE:
                 start = self._advance()
                 cond = self._condition()
@@ -315,6 +342,54 @@ class Parser:
         if terminated:
             self._expect(T.SEMICOLON, "';'")
         return A.Let(start.span, name.text, declared, init, name_span=name.span, type_span=type_span)
+
+    def _match(self) -> A.Match:
+        start = self._expect(T.MATCH, "'match'")
+        scrutinee = self._condition()
+        self._expect(T.LBRACE, "'{' after the match value")
+        arms: list[A.Arm] = []
+        while not self._at(T.RBRACE, T.EOF):
+            pattern = self._pattern()
+            self._expect(T.FATARROW, "'=>' after the pattern")
+            body = self._block()
+            arms.append(A.Arm(pattern, body, pattern.span.to(body.end_span)))
+            self._accept(T.COMMA)
+        end = self._expect(T.RBRACE, "'}' at the end of the match")
+        return A.Match(start.span.to(end.span), scrutinee, arms, end_span=end.span)
+
+    def _pattern(self) -> A.Pattern:
+        first = self._expect(T.IDENT, "a pattern such as Shape::Circle(r), or _")
+        if first.text == "_":
+            return A.Pattern(first.span, None, None, [])
+        if not self._at(T.COLONCOLON):
+            self._fail(
+                f"expected a pattern like {first.text}::Variant, found just '{first.text}'",
+                first.span,
+                code="E0107",
+                label="not a pattern",
+                help="a pattern names an enum variant, such as Shape::Circle(r), or is _ for all the others",
+            )
+        self._advance()
+        variant = self._expect(T.IDENT, "a variant name")
+        bindings: list[A.Binding] = []
+        parens = False
+        if self._accept(T.LPAREN):
+            parens = True
+            while not self._at(T.RPAREN, T.EOF):
+                b = self._expect(T.IDENT, "a name for the value, or _")
+                bindings.append(A.Binding(b.text, b.span))
+                if not self._accept(T.COMMA):
+                    break
+            self._expect(T.RPAREN, "')' after the names")
+        return A.Pattern(
+            first.span.to(self.prev.span),
+            first.text,
+            variant.text,
+            bindings,
+            parens,
+            enum_span=first.span,
+            variant_span=variant.span,
+        )
 
     def _simple(self) -> A.Assign | A.ExprStmt:
         """An assignment or an expression, without the trailing ';'."""
@@ -449,6 +524,22 @@ class Parser:
                 return A.StrLit(tok.span, tok.value)
             case T.TRUE | T.FALSE:
                 return A.BoolLit(tok.span, tok.kind is T.TRUE)
+            case T.IDENT if self._at(T.COLONCOLON):
+                self._advance()
+                variant = self._expect(T.IDENT, "a variant name")
+                args: list[A.Expr] = []
+                parens = self._accept(T.LPAREN) is not None
+                if parens:
+                    args = self._arguments()
+                return A.VariantExpr(
+                    tok.span.to(self.prev.span),
+                    tok.text,
+                    variant.text,
+                    args,
+                    parens,
+                    enum_span=tok.span,
+                    variant_span=variant.span,
+                )
             case T.IDENT:
                 if self._accept(T.LPAREN):
                     args = self._arguments()

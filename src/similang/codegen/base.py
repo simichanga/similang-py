@@ -15,7 +15,7 @@ from similang.codegen.consts import (
     llvm_type,
 )
 from similang.profile import AppliedProfile, BranchNode
-from similang.types import ArrayType, StructType, Ty, Type
+from similang.types import ArrayType, EnumType, StructType, Ty, Type
 
 
 class CodeGenBase:
@@ -28,6 +28,7 @@ class CodeGenBase:
         self.functions: dict[A.Symbol, ir.Function] = {}
         self.strings: dict[str, ir.Constant] = {}
         self.struct_decls: dict[str, A.StructDecl] = {}
+        self.enum_decls: dict[str, A.EnumDecl] = {}
         self._struct_types: dict[str, ir.Type] = {}
         self.loops: list[tuple[ir.Block, ir.Block]] = []  # (break target, continue target)
         self._runtime: dict[str, ir.Function] = {}
@@ -43,6 +44,12 @@ class CodeGenBase:
             if ty.name not in self._struct_types:
                 decl = self.struct_decls[ty.name]
                 self._struct_types[ty.name] = ir.LiteralStructType([self._lltype(f.ty) for f in decl.fields])
+            return self._struct_types[ty.name]
+        if isinstance(ty, EnumType):
+            if ty.name not in self._struct_types:
+                enum = self.enum_decls[ty.name]
+                payload = [self._lltype(t) for v in enum.variants for t in v.payload]
+                self._struct_types[ty.name] = ir.LiteralStructType([I32, *payload])  # the tag, then every payload
             return self._struct_types[ty.name]
         return llvm_type(ty)
 
@@ -84,6 +91,8 @@ class CodeGenBase:
         def _alloca(self, ty: Ty, name: str) -> ir.AllocaInstr: ...
         def _field_value(self, e: A.FieldAccess) -> ir.Value: ...
         def _struct_literal(self, e: A.StructLit) -> ir.Value: ...
+        def _variant_value(self, e: A.VariantExpr) -> ir.Value: ...
+        def _match(self, stmt: A.Match) -> None: ...
         def _function(self, fn: A.Function) -> None: ...
         def _block(self, block: A.Block) -> None: ...
         def _stmt(self, stmt: A.Stmt) -> None: ...

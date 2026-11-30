@@ -1,0 +1,70 @@
+error[E0235]: enum 'Shape' has no variant 'Circl'
+ --> enums.simi:8:27
+  |
+1 | enum Shape {
+  |      ----- 'Shape' is declared here
+...
+8 |     let a: Shape = Shape::Circl(1.0);
+  |                           ^^^^^ no such variant
+help: a variant with a similar name exists: 'Circle'
+  |
+8 |     let a: Shape = Shape::Circle(1.0);
+  |                           ~~~~~~
+
+error[E0236]: variant 'Rect' takes 2 value(s), 1 given
+ --> enums.simi:9:20
+  |
+3 |     Rect(f64, f64),
+  |     ---- declared here
+...
+9 |     let b: Shape = Shape::Rect(1.0);
+  |                    ^^^^^^^^^^^^^^^^ expected 2, found 1
+
+error[E0236]: variant 'Circle' needs 1 value(s): (f64)
+  --> enums.simi:10:20
+   |
+ 2 |     Circle(f64),
+   |     ------ declared here
+...
+10 |     let c: Shape = Shape::Circle;
+   |                    ^^^^^^^^^^^^^ needs (f64)
+
+error[E0236]: variant 'Empty' has no value, so it is written without parentheses
+  --> enums.simi:11:20
+   |
+11 |     let d: Shape = Shape::Empty();
+   |                    ^^^^^^^^^^^^^^ remove the parentheses
+   |
+   = help: write Shape::Empty
+
+error[E0237]: match doesn't cover Shape::Empty
+  --> enums.simi:12:5
+   |
+ 1 | enum Shape {
+   |      ----- 'Shape' is declared here
+...
+12 |     match a {
+   |     ^^^^^^^^^ not every variant is handled
+   |
+   = help: add an arm for each, or a final arm `_ => { ... }` for the rest
+
+error[E0236]: variant 'Rect' carries 2 value(s), the pattern names 1
+  --> enums.simi:14:9
+   |
+ 3 |     Rect(f64, f64),
+   |     ---- declared here with (f64, f64)
+...
+14 |         Shape::Rect(w) => { }
+   |         ^^^^^^^^^^^^^^ wrong number of names
+   |
+   = help: write Shape::Rect(_, _)
+
+error[E0234]: match needs an enum value, found {integer}
+  --> enums.simi:16:11
+   |
+16 |     match 5 {
+   |           ^ this is {integer}
+   |
+   = help: match works on enums; use if and else for numbers and bools
+
+error: aborting due to 7 previous errors

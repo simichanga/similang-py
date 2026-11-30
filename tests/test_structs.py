@@ -176,11 +176,11 @@ def test_random_field_updates_follow_a_python_model(run_isolated: RunFn) -> None
         (POINT + "fn main() -> i32 { let p: Point = Point { x: 1.5, y: 2 }; return 0; }", "field 'x' expects i32"),
         (POINT + "fn main() -> i32 { let p: Point = Point { x: 1, y: 2 }; return p.z; }", "has no field 'z'"),
         ("fn main() -> i32 { let n: i32 = 1; return n.x; }", "i32 has no fields"),
-        (POINT + "struct Point { z: i32 }\nfn main() -> i32 { return 0; }", "struct 'Point' is already defined"),
+        (POINT + "struct Point { z: i32 }\nfn main() -> i32 { return 0; }", "type 'Point' is already defined"),
         ("struct P { x: i32, x: i32 }\nfn main() -> i32 { return 0; }", "already has a field 'x'"),
         ("struct N { next: N }\nfn main() -> i32 { return 0; }", "contains itself"),
         ("struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { return 0; }", "contains itself"),
-        ("struct A { items: [i32; 3] }\nfn main() -> i32 { return 0; }", "struct fields can't be arrays"),
+        ("struct A { items: [i32; 3] }\nfn main() -> i32 { return 0; }", "a struct field can't be an array"),
         ("struct A { name: str }\nfn main() -> i32 { return 0; }", "a struct field can't have type str"),
         (
             POINT + "let origin: Point = Point { x: 0, y: 0 };\nfn main() -> i32 { return 0; }",

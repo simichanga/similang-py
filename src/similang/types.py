@@ -131,7 +131,33 @@ class StructType:
     is_literal = False
 
 
-Ty = Type | ArrayType | StructType
+@dataclass(frozen=True)
+class EnumType:
+    """An enum declared by the program: nominal, like a struct. The variants live in the enum table."""
+
+    name: str
+
+    def __str__(self) -> str:
+        return self.name
+
+    is_numeric = False
+    is_literal = False
+
+
+@dataclass(frozen=True)
+class NamedType:
+    """A type written as a bare name, before the checker knows whether it is a struct or an enum."""
+
+    name: str
+
+    def __str__(self) -> str:
+        return self.name
+
+    is_numeric = False
+    is_literal = False
+
+
+Ty = Type | ArrayType | StructType | EnumType | NamedType
 
 INT_MIN = -(2**31)
 INT_MAX = 2**31 - 1

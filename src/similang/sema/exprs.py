@@ -17,6 +17,8 @@ from similang.sema.printing import check_print
 from similang.types import (
     STORABLE,
     ArrayType,
+    EnumType,
+    NamedType,
     StructType,
     Ty,
     Type,
@@ -208,7 +210,7 @@ class ExprMixin(CheckerBase):
         for init in e.fields:
             self._expr(init.value)
         if decl is None:
-            self._resolve(StructType(e.name), e.name_span)
+            self._resolve(NamedType(e.name), e.name_span)
             return Type.ERROR
         e.decl = decl
         given: dict[str, A.FieldInit] = {}
@@ -240,6 +242,47 @@ class ExprMixin(CheckerBase):
                 "every field must be given a value: " + ", ".join(f"{n}: ..." for n in missing)
             )
         return StructType(decl.name)
+
+    def _variant(self, e: A.VariantExpr) -> Ty:
+        for arg in e.args:
+            self._expr(arg)
+        decl = self.enums.get(e.enum)
+        if decl is None:
+            self._resolve(NamedType(e.enum), e.enum_span)
+            return Type.ERROR
+        e.decl = decl
+        variant = decl.variant(e.variant)
+        if variant is None:
+            diag = self.error("E0235", f"enum '{decl.name}' has no variant '{e.variant}'", e.variant_span)
+            diag.primary("no such variant").secondary(
+                known(decl.name_span, decl.span), f"'{decl.name}' is declared here"
+            )
+            near = similar_name(e.variant, [v.name for v in decl.variants])
+            if near:
+                diag.suggest(e.variant_span, near, f"a variant with a similar name exists: '{near}'")
+            else:
+                diag.help(f"the variants of {decl.name} are {', '.join(v.name for v in decl.variants)}")
+            return Type.ERROR
+        want = len(variant.payload)
+        if want == 0 and e.parens:
+            self.error(
+                "E0236", f"variant '{variant.name}' has no value, so it is written without parentheses", e.span
+            ).primary("remove the parentheses").help(f"write {decl.name}::{variant.name}")
+        elif want > 0 and not e.parens:
+            types = ", ".join(str(t) for t in variant.payload)
+            self.error("E0236", f"variant '{variant.name}' needs {want} value(s): ({types})", e.span).primary(
+                f"needs ({types})"
+            ).secondary(known(variant.name_span, variant.span), "declared here")
+        elif len(e.args) != want:
+            diag = self.error("E0236", f"variant '{variant.name}' takes {want} value(s), {len(e.args)} given", e.span)
+            diag.primary(f"expected {want}, found {len(e.args)}").secondary(
+                known(variant.name_span, variant.span), "declared here"
+            )
+        else:
+            for i, (arg, ty) in enumerate(zip(e.args, variant.payload, strict=True)):
+                because = (known(variant.name_span, variant.span), "declared here")
+                e.args[i] = self._coerce(arg, ty, f"value {i + 1} of '{variant.name}'", because)
+        return EnumType(decl.name)
 
     def _index(self, e: A.Index) -> Ty:
         arr = self._variable(e.array)
@@ -311,6 +354,8 @@ class ExprMixin(CheckerBase):
                 return self._field(e)
             case A.StructLit():
                 return self._struct_lit(e)
+            case A.VariantExpr():
+                return self._variant(e)
             case A.TypeConst():
                 return self._type_const(e)
             case A.ArrayLit() | A.ArrayRepeat():

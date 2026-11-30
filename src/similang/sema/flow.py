@@ -18,6 +18,9 @@ def always_returns(stmt: A.Stmt) -> bool:
             return _is_true(stmt.cond) and not _breaks(stmt.body)
         case A.For():
             return (stmt.cond is None or _is_true(stmt.cond)) and not _breaks(stmt.body)
+        case A.Match():
+            # the checker has already insisted that the arms cover every variant
+            return bool(stmt.arms) and all(always_returns(arm.body) for arm in stmt.arms)
     return False
 
 
@@ -34,6 +37,8 @@ def _breaks(stmt: A.Stmt) -> bool:
             return any(_breaks(s) for s in stmt.body)
         case A.If():
             return _breaks(stmt.then) or (stmt.otherwise is not None and _breaks(stmt.otherwise))
+        case A.Match():
+            return any(_breaks(arm.body) for arm in stmt.arms)
     return False  # a nested loop's break exits that loop, not ours
 
 

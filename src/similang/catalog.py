@@ -62,6 +62,15 @@ the value as an argument:
     let n: int = length(point);     // not point.length()
 
 Structs hold data; the functions that work on them are ordinary functions.""",
+    "E0107": """A match arm needs a pattern.
+
+A pattern names an enum variant and gives a name to each value inside it, or is `_`:
+
+    match shape {
+        Shape::Circle(r) => { ... }
+        Shape::Empty => { ... }
+        _ => { ... }
+    }""",
     "E0200": """A variable name isn't defined here.
 
 Declare it before use with `let name: type = value;`, or check the spelling. The
@@ -170,6 +179,28 @@ no fields, and a struct's fields are exactly the ones in its declaration.""",
     make().x = 1;       // the struct returned by make() isn't stored anywhere
 
 Store the value in a variable first, then assign to the variable's field.""",
+    "E0234": """match doesn't fit the value or the pattern.
+
+`match` works on enum values, and every pattern must be a variant of that same enum. For
+numbers and bools use `if` and `else`.""",
+    "E0235": """An enum variant that doesn't exist.
+
+The variants of an enum are exactly the ones in its declaration:
+
+    enum Shape { Circle(f64), Empty }
+    let s: Shape = Shape::Circle(1.0);""",
+    "E0236": """A variant used with the wrong number of values.
+
+A variant is declared with the types it carries, and is built and matched with that many
+values. A variant that carries nothing is written without parentheses:
+
+    enum Shape { Rect(f64, f64), Empty }
+    Shape::Rect(2.0, 3.0)
+    Shape::Empty""",
+    "E0237": """A match that doesn't cover every variant.
+
+Every variant of the enum needs an arm, so that no case is forgotten when a variant is added.
+Add the missing arms, or finish with `_ => { ... }` to handle all the rest together.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write
@@ -234,6 +265,9 @@ disagree with its arguments:
     println("{} items", n);      // new
 
 Numbers print with `{}`, hex with `{:x}`, widths and precision as in `{:8.3}`.""",
+    "W0004": """A match arm that can never run.
+
+An earlier arm, or an earlier `_`, already handles every case this pattern could match.""",
     "W0002": """An expression's result is never used.
 
     1 + 2;     // computes a value and throws it away

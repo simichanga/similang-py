@@ -28,6 +28,7 @@ class CheckerBase:
         self.scopes = Scopes(diags)
         self.function: A.Function | None = None
         self.structs: dict[str, A.StructDecl] = {}
+        self.enums: dict[str, A.EnumDecl] = {}
         self.loop_depth = 0
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:

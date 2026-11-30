@@ -1,0 +1,20 @@
+enum Shape {
+    Circle(f64),
+    Rect(f64, f64),
+    Empty,
+}
+
+fn main() -> i32 {
+    let a: Shape = Shape::Circl(1.0);
+    let b: Shape = Shape::Rect(1.0);
+    let c: Shape = Shape::Circle;
+    let d: Shape = Shape::Empty();
+    match a {
+        Shape::Circle(r) => { }
+        Shape::Rect(w) => { }
+    }
+    match 5 {
+        _ => { }
+    }
+    return 0;
+}

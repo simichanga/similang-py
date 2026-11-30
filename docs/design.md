@@ -87,8 +87,10 @@ Each phase lands green in CI before the next one starts.
    used by the differential tests grows first: unsigned division and
    remainder, comparisons, widening and narrowing casts.
 3. **Data and memory.** Structs (first slice done: declarations, literals, nesting,
-   field read and write, by-value copies), enums with `match`, pointers, references and
-   the heap, with the safety checker as its own pass. Structs are nominal types; their
+   field read and write, by-value copies), enums with `match` (first slice done: tagged
+   unions with positional payloads, `match` as an exhaustive statement; payloads are laid
+   out side by side rather than overlapped, and match is not yet an expression), pointers,
+   references and the heap, with the safety checker as its own pass. Structs are nominal types; their
    fields live in a struct table beside the checker and the code generator rather than in
    the type, so a type can later refer to itself through a pointer. Still to come for
    structs: array fields, arrays of structs, struct globals and `==`.

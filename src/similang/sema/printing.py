@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from similang import ast as A
-from similang.types import ArrayType, Ty, Type
+from similang.types import ArrayType, EnumType, Ty, Type
 
 if TYPE_CHECKING:
     from similang.sema.base import CheckerBase
@@ -201,9 +201,14 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
             continue
         if ty is Type.VOID or not isinstance(ty, Type):
             what = "a void value" if ty is Type.VOID else f"a value of type {ty}"
-            ck.error("E0225", f"can't print {what}", arg.span).primary(f"{ty} has no printed form").help(
-                "this call returns nothing" if ty is Type.VOID else "print its fields one by one"
+            hint = (
+                "this call returns nothing"
+                if ty is Type.VOID
+                else "match on it and print the value inside"
+                if isinstance(ty, EnumType)
+                else "print its fields one by one"
             )
+            ck.error("E0225", f"can't print {what}", arg.span).primary(f"{ty} has no printed form").help(hint)
             ok = False
             continue
         try:

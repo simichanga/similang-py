@@ -7,9 +7,10 @@ from llvmlite import ir
 from similang import ast as A
 from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
+    I32,
     ArrayStorage,
 )
-from similang.types import ArrayType, Ty, Type
+from similang.types import ArrayType, EnumType, Ty, Type
 
 
 class StmtMixin(CodeGenBase):
@@ -92,6 +93,8 @@ class StmtMixin(CodeGenBase):
                 self.b.branch(self.loops[-1][0])
             case A.Continue():
                 self.b.branch(self.loops[-1][1])
+            case A.Match():
+                self._match(stmt)
             case A.Return():
                 if stmt.value is None:
                     self.b.ret_void()
@@ -118,6 +121,49 @@ class StmtMixin(CodeGenBase):
             self._stmt(stmt.otherwise)
             if not self.b.block.is_terminated:
                 self.b.branch(end_bb)
+        self.b.position_at_end(end_bb)
+
+    def _match(self, stmt: A.Match) -> None:
+        """Switch on the tag; each arm binds its payload to fresh locals, then runs."""
+        assert isinstance(stmt.scrutinee.ty, EnumType)
+        decl = self.enum_decls[stmt.scrutinee.ty.name]
+        value = self._expr(stmt.scrutinee)
+        tag = self.b.extract_value(value, 0)
+        end_bb = self.b.append_basic_block("match.end")
+        wildcard = next((arm for arm in stmt.arms if arm.pattern.is_wildcard), None)
+        blocks: dict[int, ir.Block] = {}
+        first_arm: dict[str, A.Arm] = {}
+        for arm in stmt.arms:
+            if arm.pattern.variant is not None:
+                first_arm.setdefault(arm.pattern.variant, arm)
+        default_bb = self.b.append_basic_block("match.rest")
+        switch = self.b.switch(tag, default_bb)
+        for i, variant in enumerate(decl.variants):
+            if variant.name in first_arm:
+                blocks[i] = self.b.append_basic_block(f"match.{variant.name}")
+                switch.add_case(ir.Constant(I32, i), blocks[i])
+
+        def run_arm(arm: A.Arm, block: ir.Block) -> None:
+            self.b.position_at_end(block)
+            variant = decl.variant(arm.pattern.variant) if arm.pattern.variant else None
+            for i, binding in enumerate(arm.pattern.bindings):
+                if binding.sym is None or variant is None:
+                    continue
+                slot = self._alloca(variant.payload[i], binding.name)
+                self.b.store(self.b.extract_value(value, decl.slot(variant.name, i)), slot)
+                self.values[binding.sym] = slot
+            self._block(arm.body)
+            if not self.b.block.is_terminated:
+                self.b.branch(end_bb)
+
+        for i, variant in enumerate(decl.variants):
+            if variant.name in first_arm:
+                run_arm(first_arm[variant.name], blocks[i])
+        self.b.position_at_end(default_bb)
+        if wildcard is not None:
+            run_arm(wildcard, default_bb)
+        else:
+            self.b.unreachable()  # sema proved every variant has an arm
         self.b.position_at_end(end_bb)
 
     def _loop(self, node: A.While | A.For, cond: A.Expr | None, body: A.Block, step: A.Stmt | None) -> None:

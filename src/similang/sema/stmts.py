@@ -6,7 +6,8 @@ from similang import ast as A
 from similang.diagnostics import UNTIL_EOL
 from similang.sema.base import CheckerBase, known, place_root
 from similang.sema.flow import always_returns
-from similang.types import ArrayType, Type
+from similang.sema.names import similar_name
+from similang.types import ArrayType, EnumType, Ty, Type
 
 
 class StmtMixin(CheckerBase):
@@ -66,6 +67,8 @@ class StmtMixin(CheckerBase):
                     self.error("E0207", f"'{word}' outside of a loop", stmt.span).primary("not inside a loop").help(
                         "break and continue only work inside while and for loops"
                     )
+            case A.Match():
+                self._match(stmt)
             case A.Return():
                 self._return(stmt)
             case _:
@@ -83,6 +86,73 @@ class StmtMixin(CheckerBase):
             stmt.init = self._coerce(stmt.init, stmt.declared, f"variable '{stmt.name}'", because)
         name_span = known(stmt.name_span, stmt.span)
         stmt.sym = self.scopes.declare(A.Symbol(stmt.name, A.SymbolKind.LOCAL, stmt.declared, name_span))
+
+    def _match(self, stmt: A.Match) -> None:
+        ty = self._expr(stmt.scrutinee)
+        decl = self.enums.get(ty.name) if isinstance(ty, EnumType) else None
+        if decl is None and ty is not Type.ERROR:
+            self.error("E0234", f"match needs an enum value, found {ty}", stmt.scrutinee.span).primary(
+                f"this is {ty}"
+            ).help("match works on enums; use if and else for numbers and bools")
+        covered: set[str] = set()
+        wildcard = False
+        for arm in stmt.arms:
+            pat = arm.pattern
+            self.scopes.push()
+            payload: list[Ty] = []
+            if pat.is_wildcard:
+                if wildcard or (decl is not None and len(covered) == len(decl.variants)):
+                    self.warn("W0004", "unreachable pattern", pat.span).primary("every case is already handled")
+                wildcard = True
+            elif decl is not None:
+                payload = self._pattern(pat, decl, covered, wildcard)
+            for i, binding in enumerate(pat.bindings):
+                bty = payload[i] if i < len(payload) else Type.ERROR
+                if binding.name != "_":
+                    binding.sym = self.scopes.declare(A.Symbol(binding.name, A.SymbolKind.LOCAL, bty, binding.span))
+            self._block(arm.body)
+            self.scopes.pop()
+        if decl is not None and not wildcard:
+            missing = [v.name for v in decl.variants if v.name not in covered]
+            if missing:
+                names = ", ".join(f"{decl.name}::{n}" for n in missing)
+                diag = self.error("E0237", f"match doesn't cover {names}", stmt.span)
+                diag.primary("not every variant is handled").secondary(
+                    known(decl.name_span, decl.span), f"'{decl.name}' is declared here"
+                )
+                diag.help("add an arm for each, or a final arm `_ => { ... }` for the rest")
+
+    def _pattern(self, pat: A.Pattern, decl: A.EnumDecl, covered: set[str], wildcard: bool) -> list[Ty]:
+        """Check one variant pattern against the enum being matched; returns the payload types it binds."""
+        assert pat.variant is not None
+        if pat.enum != decl.name:
+            self.error(
+                "E0234", f"pattern is for {pat.enum}, but the value being matched is a {decl.name}", pat.span
+            ).primary(f"expected {decl.name}::...")
+            return []
+        variant = decl.variant(pat.variant)
+        if variant is None:
+            diag = self.error("E0235", f"enum '{decl.name}' has no variant '{pat.variant}'", pat.variant_span)
+            diag.primary("no such variant")
+            near = similar_name(pat.variant, [v.name for v in decl.variants])
+            if near:
+                diag.suggest(pat.variant_span, near, f"a variant with a similar name exists: '{near}'")
+            return []
+        if pat.variant in covered or wildcard:
+            self.warn("W0004", "unreachable pattern", pat.span).primary("this case is already handled")
+        covered.add(pat.variant)
+        want = len(variant.payload)
+        if len(pat.bindings) != want or (want > 0 and not pat.parens) or (want == 0 and pat.parens):
+            types = ", ".join(str(t) for t in variant.payload)
+            self.error(
+                "E0236",
+                f"variant '{variant.name}' carries {want} value(s), the pattern names {len(pat.bindings)}",
+                pat.span,
+            ).primary("wrong number of names").secondary(
+                known(variant.name_span, variant.span), f"declared here{f' with ({types})' if want else ''}"
+            ).help(f"write {decl.name}::{variant.name}" + (f"({', '.join('_' for _ in range(want))})" if want else ""))
+            return []
+        return list(variant.payload)
 
     def _loop_body(self, body: A.Block) -> None:
         self.loop_depth += 1

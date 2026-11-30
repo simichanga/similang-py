@@ -24,6 +24,7 @@ from similang.types import ArrayType
 class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, RuntimeMixin, CodeGenBase):
     def generate(self, program: A.Program) -> ir.Module:
         self.struct_decls = {s.name: s for s in program.structs}
+        self.enum_decls = {e.name: e for e in program.enums}
         if self.opts.probes is not None:
             arr = ir.ArrayType(I64, max(self.opts.probes.count, 1))
             self._counters = ir.GlobalVariable(self.module, arr, name=COUNTERS)

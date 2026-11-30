@@ -15,6 +15,8 @@ from similang.types import (
     STORABLE,
     TYPE_NAMES,
     ArrayType,
+    EnumType,
+    NamedType,
     StructType,
     Ty,
     Type,
@@ -26,12 +28,12 @@ class DeclMixin(CheckerBase):
         self.scopes.push()
         self.scopes.define_builtins()
 
-        self._declare_structs(program)
+        self._declare_types(program)
 
         # declare every global and function first, so functions can call each
         # other in any order
         for item in program.items:
-            if isinstance(item, A.StructDecl):
+            if isinstance(item, A.StructDecl | A.EnumDecl):
                 continue
             if isinstance(item, A.Let):
                 self._global(item)
@@ -52,60 +54,97 @@ class DeclMixin(CheckerBase):
         self.scopes.pop()
 
     def _resolve(self, ty: Ty, span: Span) -> Ty:
-        """`ty`, or Type.ERROR (after saying why) if it names a struct that doesn't exist."""
-        if not isinstance(ty, StructType) or ty.name in self.structs:
+        """A written type name made definite: the struct or enum it names, or Type.ERROR (after saying why)."""
+        if not isinstance(ty, NamedType):
             return ty
+        if ty.name in self.structs:
+            return StructType(ty.name)
+        if ty.name in self.enums:
+            return EnumType(ty.name)
         diag = self.error("E0227", f"unknown type '{ty.name}'", span).primary("not a type")
-        near = similar_name(ty.name, [*self.structs, *TYPE_NAMES])
+        near = similar_name(ty.name, [*self.structs, *self.enums, *TYPE_NAMES])
         if near:
             diag.suggest(span, near, f"a type with a similar name exists: '{near}'")
         else:
-            diag.help("the types are the numeric types, bool, str, and the structs declared in this file")
+            diag.help("the types are the numeric types, bool, str, and the structs and enums declared in this file")
         return Type.ERROR
 
-    def _declare_structs(self, program: A.Program) -> None:
-        for decl in program.structs:
+    @staticmethod
+    def _type_decls(program: A.Program) -> list[A.StructDecl | A.EnumDecl]:
+        return [*program.structs, *program.enums]
+
+    def _declare_types(self, program: A.Program) -> None:
+        for decl in self._type_decls(program):
             span = known(decl.name_span, decl.span)
-            earlier = self.structs.get(decl.name)
+            earlier = self.structs.get(decl.name) or self.enums.get(decl.name)
             if earlier is not None:
-                self.error("E0229", f"struct '{decl.name}' is already defined", span).primary(
+                self.error("E0229", f"type '{decl.name}' is already defined", span).primary(
                     "defined a second time"
                 ).secondary(known(earlier.name_span, earlier.span), "first defined here")
                 continue
-            self.structs[decl.name] = decl
+            if isinstance(decl, A.StructDecl):
+                self.structs[decl.name] = decl
+            else:
+                self.enums[decl.name] = decl
+        for enum in program.enums:
+            if self.enums.get(enum.name) is not enum:
+                continue
+            seen_variants: dict[str, A.VariantDecl] = {}
+            for v in enum.variants:
+                if v.name in seen_variants:
+                    self.error("E0229", f"enum '{enum.name}' already has a variant '{v.name}'", v.name_span).primary(
+                        "defined a second time"
+                    ).secondary(seen_variants[v.name].name_span, "first defined here")
+                seen_variants.setdefault(v.name, v)
+                for i, ty in enumerate(v.payload):
+                    span = v.payload_spans[i] if i < len(v.payload_spans) else v.span
+                    v.payload[i] = self._check_member(self._resolve(ty, span), span, "a variant's value")
         for decl in program.structs:
             seen: dict[str, A.FieldDecl] = {}
             for f in decl.fields:
                 f.ty = self._resolve(f.ty, known(f.type_span, f.span))
+                f.ty = self._check_member(f.ty, known(f.type_span, f.span), "a struct field")
                 if f.name in seen:
                     self.error("E0229", f"struct '{decl.name}' already has a field '{f.name}'", f.name_span).primary(
                         "defined a second time"
                     ).secondary(seen[f.name].name_span, "first defined here")
                 seen.setdefault(f.name, f)
-                if isinstance(f.ty, ArrayType):
-                    self.error("E0219", "struct fields can't be arrays yet", known(f.type_span, f.span)).primary(
-                        "an array field"
-                    ).help("use a separate array variable alongside the struct")
-                elif isinstance(f.ty, Type) and f.ty is not Type.ERROR and f.ty not in STORABLE:
-                    self.error("E0219", f"a struct field can't have type {f.ty}", known(f.type_span, f.span)).primary(
-                        f"{f.ty} can't be stored in a struct"
-                    ).help("fields are numbers, bools, or other structs")
-        for decl in program.structs:
-            if self.structs.get(decl.name) is decl and self._contains(decl.name, decl.name, set()):
+        for decl in self._type_decls(program):
+            known_decl = self.structs.get(decl.name) is decl or self.enums.get(decl.name) is decl
+            if known_decl and self._contains(decl.name, decl.name, set()):
+                kind = "struct" if isinstance(decl, A.StructDecl) else "enum"
                 self.error(
-                    "E0230", f"struct '{decl.name}' contains itself, so it would have no finite size", decl.name_span
-                ).primary("a struct can't hold itself").help(
-                    "a struct can refer to itself only through a pointer, which similang doesn't have yet"
+                    "E0230", f"{kind} '{decl.name}' contains itself, so it would have no finite size", decl.name_span
+                ).primary(f"a {kind} can't hold itself").help(
+                    f"a {kind} can refer to itself only through a pointer, which similang doesn't have yet"
                 )
+
+    def _check_member(self, ty: Ty, span: Span, what: str) -> Ty:
+        """A type for something stored inside a struct or an enum: numbers, bools and other structs and enums."""
+        if isinstance(ty, ArrayType):
+            self.error("E0219", f"{what} can't be an array yet", span).primary("an array").help(
+                "use a separate array variable alongside it"
+            )
+            return Type.ERROR
+        if isinstance(ty, Type) and ty is not Type.ERROR and ty not in STORABLE:
+            self.error("E0219", f"{what} can't have type {ty}", span).primary(f"{ty} can't be stored here").help(
+                "the values are numbers, bools, structs and enums"
+            )
+            return Type.ERROR
+        return ty
 
     def _contains(self, root: str, name: str, visiting: set[str]) -> bool:
         """Whether struct `name` holds a `root`, directly or through other structs."""
-        decl = self.structs.get(name)
+        decl = self.structs.get(name) or self.enums.get(name)
         if decl is None or name in visiting:
             return False
         visiting.add(name)
-        for f in decl.fields:
-            if isinstance(f.ty, StructType) and (f.ty.name == root or self._contains(root, f.ty.name, visiting)):
+        if isinstance(decl, A.StructDecl):
+            members = [f.ty for f in decl.fields]
+        else:
+            members = [t for v in decl.variants for t in v.payload]
+        for ty in members:
+            if isinstance(ty, StructType | EnumType) and (ty.name == root or self._contains(root, ty.name, visiting)):
                 return True
         return False
 
@@ -125,10 +164,11 @@ class DeclMixin(CheckerBase):
     def _global(self, let: A.Let) -> None:
         let.declared = self._resolve(let.declared, known(let.type_span, let.span))
         self._check_storable(let.declared, known(let.type_span, let.span))
-        if isinstance(let.declared, StructType):
-            self.error("E0228", "a global can't be a struct yet", known(let.type_span, let.span)).primary(
-                "a struct global"
-            ).help("declare the struct inside a function")
+        if isinstance(let.declared, StructType | EnumType):
+            kind = "struct" if isinstance(let.declared, StructType) else "enum"
+            self.error("E0228", f"a global can't be a {kind} yet", known(let.type_span, let.span)).primary(
+                f"a {kind} global"
+            ).help(f"declare the {kind} variable inside a function")
             let.init.ty = Type.ERROR
             let.declared = Type.ERROR
         elif isinstance(let.declared, ArrayType):

@@ -25,7 +25,7 @@ from similang.codegen.consts import (
     ArrayStorage,
     llvm_type,
 )
-from similang.types import ArrayType, StructType, Ty, Type, int_range
+from similang.types import ArrayType, EnumType, StructType, Ty, Type, int_range
 
 F32_MAX = 3.4028234663852886e38
 F32_EPSILON = 2.0**-23
@@ -106,6 +106,8 @@ class ExprMixin(CodeGenBase):
                 return self._field_value(e)
             case A.StructLit():
                 return self._struct_literal(e)
+            case A.VariantExpr():
+                return self._variant_value(e)
             case A.Unary():
                 v = self._expr(e.operand)
                 if e.op in ("!", "~"):
@@ -146,6 +148,17 @@ class ExprMixin(CodeGenBase):
         agg: ir.Value = ir.Constant(self._lltype(StructType(e.decl.name)), ir.Undefined)
         for i, f in enumerate(e.decl.fields):
             agg = self.b.insert_value(agg, values[f.name], i)
+        return agg
+
+    def _variant_value(self, e: A.VariantExpr) -> ir.Value:
+        """The enum value for a variant: its tag, and its payload in the slots reserved for that variant."""
+        assert e.decl is not None
+        values = [self._expr(a) for a in e.args]
+        tag = [v.name for v in e.decl.variants].index(e.variant)
+        agg: ir.Value = ir.Constant(self._lltype(EnumType(e.decl.name)), ir.Undefined)
+        agg = self.b.insert_value(agg, ir.Constant(I32, tag), 0)
+        for i, value in enumerate(values):
+            agg = self.b.insert_value(agg, value, e.decl.slot(e.variant, i))
         return agg
 
     def _binary(self, e: A.Binary) -> ir.Value:

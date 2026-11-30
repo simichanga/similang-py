@@ -153,6 +153,19 @@ class StructLit(Expr):
     decl: StructDecl | None = field(default=None, kw_only=True)
 
 
+@dataclass(eq=False)
+class VariantExpr(Expr):
+    """Shape::Circle(2.0) or Shape::Empty: a value of an enum."""
+
+    enum: str
+    variant: str
+    args: list[Expr]
+    parens: bool  # written with a (...) payload list
+    enum_span: Span = field(default=NO_SPAN, kw_only=True)
+    variant_span: Span = field(default=NO_SPAN, kw_only=True)
+    decl: EnumDecl | None = field(default=None, kw_only=True)
+
+
 Place = Name | Index | FieldAccess  # what can be assigned to
 
 
@@ -173,6 +186,32 @@ class IncDec(Expr):
 
 
 # ---- statements ----
+
+
+@dataclass(eq=False)
+class Binding:
+    """A name a match arm gives to one value of a variant's payload."""
+
+    name: str  # "_" ignores the value
+    span: Span
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
+class Pattern:
+    """`Enum::Variant(a, b)`, `Enum::Variant`, or `_` for every variant not named above."""
+
+    span: Span
+    enum: str | None  # None for the wildcard
+    variant: str | None
+    bindings: list[Binding]
+    parens: bool = False
+    enum_span: Span = field(default=NO_SPAN, kw_only=True)
+    variant_span: Span = field(default=NO_SPAN, kw_only=True)
+
+    @property
+    def is_wildcard(self) -> bool:
+        return self.variant is None
 
 
 @dataclass(eq=False)
@@ -244,6 +283,22 @@ class Return(Stmt):
     value: Expr | None
 
 
+@dataclass(eq=False)
+class Arm:
+    pattern: Pattern
+    body: Block
+    span: Span
+
+
+@dataclass(eq=False)
+class Match(Stmt):
+    """match value { Enum::A(x) => { ... } Enum::B => { ... } }: every variant must be covered."""
+
+    scrutinee: Expr
+    arms: list[Arm]
+    end_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
 # ---- top level ----
 
 
@@ -291,7 +346,36 @@ class StructDecl:
         return next(i for i, f in enumerate(self.fields) if f.name == name)
 
 
-Item = Function | Let | StructDecl
+@dataclass(eq=False)
+class VariantDecl:
+    name: str
+    payload: list[Ty]
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    payload_spans: list[Span] = field(default_factory=list, kw_only=True)
+
+
+@dataclass(eq=False)
+class EnumDecl:
+    name: str
+    variants: list[VariantDecl]
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+
+    def variant(self, name: str) -> VariantDecl | None:
+        return next((v for v in self.variants if v.name == name), None)
+
+    def slot(self, variant: str, i: int) -> int:
+        """Index in the lowered struct of payload value `i` of `variant`: slot 0 is the tag."""
+        before = 0
+        for v in self.variants:
+            if v.name == variant:
+                return 1 + before + i
+            before += len(v.payload)
+        raise KeyError(variant)
+
+
+Item = Function | Let | StructDecl | EnumDecl
 
 
 @dataclass(eq=False)
@@ -310,3 +394,7 @@ class Program:
     @property
     def structs(self) -> list[StructDecl]:
         return [i for i in self.items if isinstance(i, StructDecl)]
+
+    @property
+    def enums(self) -> list[EnumDecl]:
+        return [i for i in self.items if isinstance(i, EnumDecl)]

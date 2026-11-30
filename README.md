@@ -70,6 +70,7 @@ The types are:
 | other | `bool`, `str` (string literals), `void` |
 | arrays | `[T; N]`, for any integer, float or bool `T` |
 | structs | `struct Name { field: T, ... }`, declared at the top level |
+| enums | `enum Name { Variant(T, ...), Other }`, variants that can carry values |
 
 `isize` and `usize` are pointer-sized, 64 bits on every target so far. A few
 spellings are aliases: `int` is `i32`, `float` is `f64`, `byte` is `u8` and
@@ -186,6 +187,33 @@ itself. A struct literal can't stand directly in an `if` or `while` condition, a
 Rust, so wrap it in parentheses there. Value comparison, array fields, struct globals
 and structs inside arrays are not supported yet. Calling `value.name()` is an error
 with a hint: call a function and pass the value.
+
+Enums are tagged unions: each variant can carry values, and `match` takes them out.
+
+```
+enum Shape {
+    Circle(f64),
+    Rect(f64, f64),
+    Empty,
+}
+
+fn area(s: Shape) -> f64 {
+    match s {
+        Shape::Circle(r) => { return 3.14159 * r * r; }
+        Shape::Rect(w, h) => { return w * h; }
+        Shape::Empty => { return 0.0; }
+    }
+}
+```
+
+A `match` must cover every variant, or end with `_ => { ... }` for the rest; leaving
+one out is a compile error that names what is missing, so adding a variant later shows
+every place that needs to change. A pattern names the values it wants (`_` ignores one),
+an arm that can never run is a warning, and `return`, `break` and `continue` work inside
+arms. Enums are values like structs: they copy, and they can be fields, parameters and
+return values. Each enum value stores its tag and, for now, room for every variant's
+values side by side (no overlapping yet), so a big enum costs the sum of its variants.
+`match` is a statement, not yet an expression, and matches only enums, not numbers.
 
 Nothing here is undefined behaviour:
 
@@ -463,7 +491,7 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- No enums, pointers or heap memory, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
+- No pointers or heap memory, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
 - Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.
