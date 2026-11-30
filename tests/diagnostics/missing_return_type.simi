@@ -1,0 +1,8 @@
+fn greet(times: int) {
+    printf("hi\n");
+}
+
+fn main() -> int {
+    greet(1);
+    return 0;
+}

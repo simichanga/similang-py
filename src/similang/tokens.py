@@ -78,6 +78,10 @@ KEYWORDS: dict[str, T] = {
     "continue": T.CONTINUE,
     "true": T.TRUE,
     "false": T.FALSE,
+    # word spellings of the operators; the parser treats them exactly like && || !
+    "and": T.AND,
+    "or": T.OR,
+    "not": T.BANG,
 }
 
 TYPE_NAMES = frozenset({"int", "float", "bool", "str", "void"})

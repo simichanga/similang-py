@@ -21,7 +21,7 @@ fn is_odd(n: int) -> bool {
     return is_even(n - 1);
 }
 
-fn greet(times: int) {
+fn greet(times: int) -> void {
     for (let i: int = 0; i < times; i++) {
         printf("hello %d\n", i);
     }

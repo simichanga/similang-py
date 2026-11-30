@@ -46,6 +46,14 @@ array elements, and an array literal needs at least one element.""",
     int(x)
     float(x)
     bool(x)""",
+    "E0105": """A function is missing its return type.
+
+Every function states what it returns, even when that is nothing:
+
+    fn greet(times: int) -> void { ... }
+    fn double(x: int) -> int { return x * 2; }
+
+Write `-> void` for a function that returns nothing.""",
     "E0200": """A variable name isn't defined here.
 
 Declare it before use with `let name: type = value;`, or check the spelling. The
@@ -64,7 +72,7 @@ The only implicit conversion is int to float. Anything else needs `int(...)`,
     "E0203": """An operator can't be applied to these types.
 
 Arithmetic works on int and float, comparisons on numbers (and `==` / `!=` on bools),
-and `&&`, `||`, `!` on bools. Convert first if you mean something else.""",
+and `&&` / `and`, `||` / `or`, `!` / `not` on bools. Convert first if you mean something else.""",
     "E0204": """A condition isn't a bool.
 
 `if`, `while` and `for` need a bool. Compare explicitly:

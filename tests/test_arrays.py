@@ -68,11 +68,11 @@ def test_array_syntax_parses() -> None:
 
 
 def test_array_syntax_errors() -> None:
-    assert any("only array variables can be indexed" in e for e in parse_errors("fn f() { a[1][2] = 3; }"))
-    assert any("at least one element" in e for e in parse_errors("fn f() { let a: [int; 1] = []; }"))
+    assert any("only array variables can be indexed" in e for e in parse_errors("fn f() -> void { a[1][2] = 3; }"))
+    assert any("at least one element" in e for e in parse_errors("fn f() -> void { let a: [int; 1] = []; }"))
     assert any("expected the array length" in e or "expected 'int'" in e or "length" in e for e in
-               parse_errors("fn f() { let a: [int; x] = [1]; }"))  # fmt: skip
-    assert any("']'" in e for e in parse_errors("fn f() { let a: [int; 2] = [1, 2; }"))
+               parse_errors("fn f() -> void { let a: [int; x] = [1]; }"))  # fmt: skip
+    assert any("']'" in e for e in parse_errors("fn f() -> void { let a: [int; 2] = [1, 2; }"))
 
 
 # ---- type checking ----
@@ -110,16 +110,16 @@ def test_array_syntax_errors() -> None:
         (in_main("let n: int = len(5);"), "len needs an array, found int"),
         (in_main("let n: int = len();"), "len takes one argument"),
         (
-            "fn f(v: [int; 3]) { }\nfn main() -> int { return 0; }",
+            "fn f(v: [int; 3]) -> void { }\nfn main() -> int { return 0; }",
             "array parameters are written [int], without a length",
         ),
         ("fn f(v: [int]) -> [int; 3] { return v; }\nfn main() -> int { return 0; }", "functions can't return arrays"),
         (
-            in_main("let a: [float; 3] = [0; 3]; f(a);", "fn f(v: [int]) { }"),
+            in_main("let a: [float; 3] = [0; 3]; f(a);", "fn f(v: [int]) -> void { }"),
             "argument 1 of 'f' expects [int], found [float; 3]",
         ),
         (
-            in_main("let a: [int; 3] = [0; 3]; f(a, 1);", "fn f(v: [int]) { }"),
+            in_main("let a: [int; 3] = [0; 3]; f(a, 1);", "fn f(v: [int]) -> void { }"),
             "'f' takes 1 argument(s), 2 given",
         ),
         ("let g: [int; 2] = [1 + 1, 2];\nfn main() -> int { return 0; }", "a global must be initialised with literals"),
@@ -206,7 +206,7 @@ def test_parameter_arrays_are_checked_against_their_own_length(tmp_path: Path) -
 def test_global_arrays_start_zeroed_and_keep_state(run: RunFn) -> None:
     code, out = run(
         "let counts: [int; 3] = [0; 3];\nlet bias: [int; 3] = [10, 20, 30];\n"
-        "fn bump(i: int) { counts[i] += bias[i]; }\n"
+        "fn bump(i: int) -> void { counts[i] += bias[i]; }\n"
         'fn main() -> int { bump(1); bump(1); bump(2); printf("%d %d %d\\n", counts[0], counts[1], counts[2]); '
         "return len(counts); }"
     )

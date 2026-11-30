@@ -16,7 +16,7 @@ fn escape_time(cr: float, ci: float) -> int {
     return max_iter;
 }
 
-fn shade(iterations: int) {
+fn shade(iterations: int) -> void {
     if iterations == max_iter {
         printf("@");
     } else if iterations > 30 {

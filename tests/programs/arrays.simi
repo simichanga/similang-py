@@ -3,7 +3,7 @@ let sieve: [bool; 50] = [true; 50];
 let hits: [int; 4] = [0; 4];
 let weights: [float; 3] = [0.5, 1, 2.25];
 
-fn fill_sieve() {
+fn fill_sieve() -> void {
     sieve[0] = false;
     sieve[1] = false;
     for (let i: int = 2; i * i < len(sieve); i++) {
@@ -24,7 +24,7 @@ fn sum(values: [int]) -> int {
 }
 
 // insertion sort in place: arrays are passed by reference
-fn sort(values: [int]) {
+fn sort(values: [int]) -> void {
     for (let i: int = 1; i < len(values); i++) {
         let key: int = values[i];
         let j: int = i - 1;

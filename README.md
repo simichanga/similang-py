@@ -93,7 +93,10 @@ fn main() -> int {
 
 - Operators, loosest to tightest: `||`, `&&`, `== !=`, `< <= > >=`,
   `+ -`, `* / %`, unary `- !`, then calls, indexing and postfix `++ --`.
-  `&&` and `||` short-circuit.
+  `&&` and `||` short-circuit. They can also be written `and` and `or`, and
+  `!` as `not`; the spellings are interchangeable.
+- Every function states its return type: `-> int`, or `-> void` for one that
+  returns nothing. Leaving it out is an error with a fix-it.
 - The only implicit conversion is `int` to `float`. Everything else needs
   `int(x)`, `float(x)` or `bool(x)`.
 - Functions can be called before they're defined, and recursion (including

@@ -1,0 +1,13 @@
+error[E0105]: function 'greet' needs a return type
+ --> missing_return_type.simi:1:21
+  |
+1 | fn greet(times: int) {
+  |                     ^ expected '->' and a return type
+  |
+  = help: write '-> void' if it returns nothing
+help: add an explicit return type
+  |
+1 | fn greet(times: int) -> void {
+  |                     ++++++++
+
+error: aborting due to 1 previous error

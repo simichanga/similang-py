@@ -15,7 +15,7 @@ fn checksum(n: int) -> int {
     return h;
 }
 
-fn explain_negative(h: int, i: int) {
+fn explain_negative(h: int, i: int) -> void {
     printf("diagnostic negative: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -34,7 +34,7 @@ fn explain_negative(h: int, i: int) {
     printf("  negative score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_collision(h: int, i: int) {
+fn explain_collision(h: int, i: int) -> void {
     printf("diagnostic collision: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -53,7 +53,7 @@ fn explain_collision(h: int, i: int) {
     printf("  collision score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_overflow(h: int, i: int) {
+fn explain_overflow(h: int, i: int) -> void {
     printf("diagnostic overflow: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -72,7 +72,7 @@ fn explain_overflow(h: int, i: int) {
     printf("  overflow score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_range(h: int, i: int) {
+fn explain_range(h: int, i: int) -> void {
     printf("diagnostic range: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -91,7 +91,7 @@ fn explain_range(h: int, i: int) {
     printf("  range score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_drift(h: int, i: int) {
+fn explain_drift(h: int, i: int) -> void {
     printf("diagnostic drift: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -110,7 +110,7 @@ fn explain_drift(h: int, i: int) {
     printf("  drift score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_parity(h: int, i: int) {
+fn explain_parity(h: int, i: int) -> void {
     printf("diagnostic parity: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -129,7 +129,7 @@ fn explain_parity(h: int, i: int) {
     printf("  parity score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_stall(h: int, i: int) {
+fn explain_stall(h: int, i: int) -> void {
     printf("diagnostic stall: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {
@@ -148,7 +148,7 @@ fn explain_stall(h: int, i: int) {
     printf("  stall score %.3f\n", float(total) / 64.0);
 }
 
-fn explain_skew(h: int, i: int) {
+fn explain_skew(h: int, i: int) -> void {
     printf("diagnostic skew: h=%d at step %d\n", h, i);
     let total: int = 0;
     for (let j: int = 1; j <= 64; j++) {

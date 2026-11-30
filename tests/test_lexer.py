@@ -20,6 +20,11 @@ def test_operators_use_longest_match() -> None:
     ]  # fmt: skip
 
 
+def test_word_operators() -> None:
+    kinds, _ = lex("and or not && || !")
+    assert kinds == [T.AND, T.OR, T.BANG, T.AND, T.OR, T.BANG, T.EOF]
+
+
 def test_keywords_and_types() -> None:
     kinds, _ = lex("fn let if else while for break continue return true false int float bool str void x")
     assert kinds[:11] == [

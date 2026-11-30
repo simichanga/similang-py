@@ -29,8 +29,8 @@ Made with the project owner (marked "owner") or by the implementer (marked
 | Enums | Tagged unions that can carry data, with a `match` expression. Needed for `Option` and `Result` in the standard library. | owner |
 | Integers | `i8 i16 i32 i64 u8 u16 u32 u64`, plus `isize` and `usize` for pointer-sized values and `f32`, `f64` for floats. | owner (family), default (`isize`, `usize`, `f32`, `f64`) |
 | Aliases | `byte` is an alias of `u8`; `bit` is an alias of `bool`. | owner |
-| Booleans in expressions | `and`, `or`, `not` are accepted wherever `&&`, `||`, `!` are. Both spellings stay. | owner (`and`, `or`), default (`not`) |
-| Return types | Always written: `-> T`, including `-> void`. Omitting the arrow is an error with a fix-it. | owner |
+| Booleans in expressions | `and`, `or`, `not` are accepted wherever `&&`, `||`, `!` are. Both spellings stay. **Shipped.** | owner (`and`, `or`), default (`not`) |
+| Return types | Always written: `-> T`, including `-> void`. Omitting the arrow is an error with a fix-it. **Shipped.** | owner |
 | `int` and `float` | Removed in favour of the sized names, with a "use i32" / "use f64" fix-it. | default |
 | Conversions | No implicit conversion between numeric types; literals adapt to their context. Explicit conversion with `as`. | default |
 | Overflow | A named check in the safety checker, on by default. Wrapping arithmetic is requested explicitly. | default |

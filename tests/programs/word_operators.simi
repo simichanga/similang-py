@@ -1,0 +1,22 @@
+fn yes(tag: int) -> bool {
+    printf("yes(%d) ", tag);
+    return true;
+}
+
+fn no(tag: int) -> bool {
+    printf("no(%d) ", tag);
+    return false;
+}
+
+fn main() -> int {
+    // "and", "or" and "not" are the same operators as "&&", "||" and "!",
+    // including short-circuiting: the side effects show which operands ran
+    printf("-> %d\n", no(1) and yes(2));
+    printf("-> %d\n", yes(3) or no(4));
+    printf("-> %d\n", not no(5) and (no(6) or yes(7)));
+
+    let a: bool = true;
+    let b: bool = false;
+    printf("%d %d %d\n", a and not b, a && !b, not (a or b));
+    return 0;
+}

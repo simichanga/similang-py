@@ -79,6 +79,23 @@ def test_names_and_types_have_spans() -> None:
     assert fn.body.end_span.col == 54  # the closing brace
 
 
+def test_word_operators_are_the_symbolic_ones() -> None:
+    words = first_expr("a and not b or c")
+    assert shape(words) == "((a && (!b)) || c)"
+    assert shape(first_expr("a && !b || c")) == shape(words)
+    assert isinstance(words, A.Binary) and words.op == "||"  # normalised, whatever was written
+
+
+def test_missing_return_type_is_reported_and_recovered_from() -> None:
+    diags = Diagnostics()
+    program = parse(tokenize("fn f(a: int) { }\nfn g() -> int { return 1; }", diags), diags)
+    assert [e.message for e in diags.errors] == ["function 'f' needs a return type"]
+    assert [fn.name for fn in program.functions] == ["f", "g"]  # parsing carried on
+    assert str(program.functions[0].ret) == "void"
+    fix = diags.errors[0].suggestions[0]
+    assert (fix.replacement, fix.span.length) == (" -> void", 0)
+
+
 def test_negative_literals_are_folded() -> None:
     e = first_expr("-2147483648")
     assert isinstance(e, A.IntLit) and e.value == -2147483648
@@ -101,7 +118,7 @@ def test_for_header_parts_are_optional() -> None:
 
 
 def test_function_signature() -> None:
-    fn = parse_ok("fn f(a: int, b: float) { }").functions[0]
+    fn = parse_ok("fn f(a: int, b: float) -> void { }").functions[0]
     assert [(p.name, str(p.ty)) for p in fn.params] == [("a", "int"), ("b", "float")]
     assert str(fn.ret) == "void"
 
@@ -114,7 +131,7 @@ def test_recovers_and_reports_every_error() -> None:
             let y int = 2;
             return 0
         }
-        fn other() { 1 + ; }
+        fn other() -> void { 1 + ; }
         """
     )
     assert len(errors) == 4, errors

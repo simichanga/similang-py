@@ -200,6 +200,12 @@ class Parser:
         ret_span = Span(0, 0)
         if self._accept(T.ARROW):
             ret, ret_span = self._type_and_span()
+        else:
+            # keep going as if it said void, so the rest of the file is still checked
+            at = self.prev.span.after()
+            self.diags.error(f"function '{name.text}' needs a return type", at, "E0105").primary(
+                "expected '->' and a return type"
+            ).help("write '-> void' if it returns nothing").suggest(at, " -> void", "add an explicit return type")
         return A.Function(name.text, params, ret, self._block(), start.span, name_span=name.span, ret_span=ret_span)
 
     # ---- statements ----
@@ -305,7 +311,8 @@ class Parser:
         while (power := INFIX.get(self.tok.kind, 0)) > min_power:
             op = self._advance()
             right = self._expression(power)  # left-associative
-            left = A.Binary(left.span.to(right.span), op.text, left, right, op_span=op.span)
+            text = {T.AND: "&&", T.OR: "||"}.get(op.kind, op.text)  # "and" and "or" are the same operators
+            left = A.Binary(left.span.to(right.span), text, left, right, op_span=op.span)
         return left
 
     def _prefix(self) -> A.Expr:
@@ -323,7 +330,8 @@ class Parser:
         if tok.kind in (T.MINUS, T.BANG):
             self._advance()
             operand = self._expression(PREFIX_POWER)
-            return A.Unary(tok.span.to(operand.span), tok.text, operand, op_span=tok.span)
+            text = "!" if tok.kind is T.BANG else tok.text  # "not" is the same operator as "!"
+            return A.Unary(tok.span.to(operand.span), text, operand, op_span=tok.span)
         return self._postfix(self._primary())
 
     def _postfix(self, expr: A.Expr) -> A.Expr:
