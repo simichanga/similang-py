@@ -53,12 +53,15 @@ class Pipeline:
     loop_interleaving: bool = True
     profile_policy: bool = True  # apply the attribute policy above when a profile is given
     use_profile: bool = True  # False ignores the profile entirely (plain -O2 can win)
+    passes: tuple[str, ...] | None = None  # an explicit pass sequence, instead of the standard pipeline
 
     def with_(self, **changes: object) -> Pipeline:
         return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_dict(self) -> dict[str, object]:
-        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+        data = {k: getattr(self, k) for k in self.__dataclass_fields__}
+        data["passes"] = None if self.passes is None else list(self.passes)
+        return data
 
     @staticmethod
     def from_dict(data: dict[str, object]) -> Pipeline:
@@ -66,7 +69,11 @@ class Pipeline:
         unknown = set(data) - set(known)
         if unknown:
             raise ValueError(f"unknown pipeline settings: {', '.join(sorted(unknown))}")
-        return Pipeline(**data)  # type: ignore[arg-type]
+        fields = dict(data)
+        passes = fields.get("passes")
+        if isinstance(passes, list | tuple):
+            fields["passes"] = tuple(str(name) for name in passes)
+        return Pipeline(**fields)  # type: ignore[arg-type]
 
 
 @dataclass

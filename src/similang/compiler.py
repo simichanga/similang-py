@@ -7,9 +7,10 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from similang.codegen import COUNTERS, START_FUNCTION, Options, generate
 from similang.diagnostics import CompileError, Diagnostics, SourceMap
 from similang.lexer import tokenize
 from similang.parser import parse
+from similang.passes import run_sequence
 from similang.pgo import Decisions, Objective, Pipeline, decide
 from similang.profile import AppliedProfile, ProbeMap, Profile
 from similang.sema import check
@@ -127,7 +129,10 @@ def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> B
             pto.slp_vectorization = p.slp_vectorization
             pto.loop_interleaving = p.loop_interleaving
         pb = llvm.create_pass_builder(tm, pto)
-        pb.getModulePassManager().run(module, pb)
+        if opts.pipeline is not None and opts.pipeline.passes is not None:
+            run_sequence(module, pb, opts.pipeline.passes)
+        else:
+            pb.getModulePassManager().run(module, pb)
         module.verify()
     build.module = module
     return build
@@ -206,3 +211,14 @@ def link(obj: Path, output: Path) -> None:
     if cc is None:
         raise RuntimeError("no C compiler found to link with; set CC, or use --emit obj")
     subprocess.run([cc, str(obj), "-o", str(output)], check=True)
+
+
+def build_executable(comp: Compilation, options: BuildOptions, output: Path) -> int:
+    """Compile to a native executable at `output`; returns the bytes of machine code in it."""
+    build = compile_to_llvm(comp, replace(options, native_entry=True))
+    obj = emit_object(build.module, options.speed_level)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "out.o"
+        path.write_bytes(obj)
+        link(path, output)
+    return text_size(obj)
