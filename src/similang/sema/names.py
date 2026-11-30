@@ -16,6 +16,8 @@ RESERVED_NAMES = frozenset({"exit", "fflush", "fprintf", "strtol", "stderr", "__
 # array, so both are checked separately
 BUILTINS: dict[str, tuple[Type, list[Type]]] = {
     "printf": (Type.INT, []),
+    "print": (Type.VOID, []),
+    "println": (Type.VOID, []),
     "arg": (Type.INT, [Type.INT]),  # the program's i-th integer argument
     "argc": (Type.INT, []),
     "len": (Type.INT, []),

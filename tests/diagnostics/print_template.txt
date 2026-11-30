@@ -1,0 +1,49 @@
+error[E0223]: bad println template: a '{' is never closed; write '{{' for a literal brace
+ --> print_template.simi:3:13
+  |
+3 |     println("open {", n);
+  |             ^^^^^^^^ in this template
+
+error[E0223]: bad println template: a '}' has no matching '{'; write '}}' for a literal brace
+ --> print_template.simi:4:13
+  |
+4 |     println("close }", n);
+  |             ^^^^^^^^^ in this template
+
+error[E0223]: bad println template: '{name}' isn't a placeholder; write '{}' or '{:spec}'
+ --> print_template.simi:5:13
+  |
+5 |     println("{name}", n);
+  |             ^^^^^^^^ in this template
+
+error[E0223]: bad println template: '{:q}' isn't a valid spec; it is [<|>][0][width][.precision][x|X|o|c|e], e.g. '{:08.3}'
+ --> print_template.simi:6:13
+  |
+6 |     println("{:q}", n);
+  |             ^^^^^^ in this template
+
+error[E0223]: println needs a string literal template as its first argument
+ --> print_template.simi:7:13
+  |
+7 |     println(n);
+  |             ^ expected a string literal
+  |
+  = help: write the template first, like println("{}", x)
+
+error[E0224]: the template has 2 placeholder(s) but 1 argument(s) were given
+ --> print_template.simi:8:13
+  |
+8 |     println("{} and {}", n);
+  |             ^^^^^^^^^^^ 2 placeholder(s)
+  |
+  = help: add the missing arguments, or remove the extra placeholders
+
+error[E0224]: the template has 1 placeholder(s) but 2 argument(s) were given
+ --> print_template.simi:9:13
+  |
+9 |     println("{}", n, n);
+  |             ^^^^     - no placeholder for this argument
+  |             |
+  |             1 placeholder(s)
+
+error: aborting due to 7 previous errors

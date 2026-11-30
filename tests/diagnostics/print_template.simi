@@ -1,0 +1,11 @@
+fn main() -> i32 {
+    let n: i32 = 3;
+    println("open {", n);
+    println("close }", n);
+    println("{name}", n);
+    println("{:q}", n);
+    println(n);
+    println("{} and {}", n);
+    println("{}", n, n);
+    return 0;
+}

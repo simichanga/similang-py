@@ -24,7 +24,7 @@ from similang.codegen.consts import (
     LLVM_TYPES,
     ArrayStorage,
 )
-from similang.types import ArrayType, Type, int_range
+from similang.types import ArrayType, Ty, Type, int_range
 
 F32_MAX = 3.4028234663852886e38
 F32_EPSILON = 2.0**-23
@@ -242,6 +242,21 @@ class ExprMixin(CodeGenBase):
             attrs = ("noinline",)
         return self.b.call(self.functions[e.sym], args, attrs=attrs)
 
+    def _print_arg(self, v: ir.Value, ty: Ty, kind: str) -> ir.Value:
+        """Convert an argument the way its planned printf conversion expects."""
+        b = self.b
+        assert isinstance(ty, Type)
+        match kind:
+            case "sext" | "zext" | "bits32":
+                if ty is Type.BOOL or ty.bits < 32:
+                    return b.sext(v, I32) if kind == "sext" else b.zext(v, I32)
+                return v
+            case "double":
+                return b.fpext(v, F64) if ty is Type.F32 else v
+            case "bool":
+                return b.select(v, self._string("true"), self._string("false"))
+        return v  # wide, bits64 and str are passed as they are
+
     def _vararg(self, v: ir.Value, ty: Type) -> ir.Value:
         """Promote a printf argument the way C does for variadic calls."""
         if ty is Type.BOOL:
@@ -260,6 +275,13 @@ class ExprMixin(CodeGenBase):
                 for v, a in zip(args[1:], e.args[1:], strict=True):
                     assert isinstance(a.ty, Type)
                     promoted.append(self._vararg(v, a.ty))
+                return b.call(self._printf(), promoted)
+            case "print" | "println":
+                assert e.plan is not None
+                text, kinds = e.plan
+                promoted = [self._string(text)]
+                for v, a, kind in zip(args[1:], e.args[1:], kinds, strict=True):
+                    promoted.append(self._print_arg(v, a.ty, kind))
                 return b.call(self._printf(), promoted)
             case "min" | "max":
                 ty = e.ty

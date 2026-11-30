@@ -19,7 +19,7 @@ fn fib(n: int) -> int {
 
 fn main() -> int {
     for (let i: int = 0; i <= 30; i += 5) {
-        printf("fib(%d) = %d\n", i, fib(i));
+        println("fib({}) = {}", i, fib(i));
     }
     return 0;
 }
@@ -112,7 +112,7 @@ fn main() -> int {
     while scratch[1] > 10 && !false {
         scratch[1] -= 1;
     }
-    printf("%s: %d %.2f\n", greeting, scratch[1], average(scratch[1] as float, 1.0));
+    println("{}: {} {:.2}", greeting, scratch[1], average(scratch[1] as float, 1.0));
     return int(average(3, 4));      // explicit cast, truncates
 }
 ```
@@ -129,11 +129,14 @@ fn main() -> int {
   another by itself: write `x as f64`, or `f64(x)`.
 - Functions can be called before they're defined, and recursion (including
   mutual recursion) works.
-- `printf` is built in. The compiler checks literal format strings against
-  the argument types, so `printf("%d", 1.5)` is a compile error. Integers up
-  to 32 bits print with `%d` (signed) and `%u`, `%x`, `%o` (unsigned); 64-bit
-  ones need `ll`, as in `%lld`, `%llu` and `%llx`; floats use `%f`, `%e`, `%g`.
-  A `print` with its own formatting is planned to replace it.
+- `print` and `println` take a template with `{}` placeholders, and the
+  compiler picks each conversion from the argument's type, so the template can't
+  disagree with its arguments. A spec is `[<|>][0][width][.precision][x|X|o|c|e]`:
+  `{:08.3}` is a float in 8 columns with 3 decimals, zero-padded; `{:x}` prints an
+  integer in hex (a negative one as its bit pattern at its own width); `{:c}` prints
+  a `u8` as a character; `{{` and `}}` are literal braces. `{}` prints floats like
+  C's `%g`; use `{:.N}` for a fixed number of decimals. `printf` still works but
+  warns (W0003) and will be removed.
 - `arg(i)` returns the i-th integer program argument and `argc()` how many
   there are. With `run` they come from the command line after `--`; a native
   executable parses its own arguments and rejects anything that isn't a
@@ -433,7 +436,7 @@ native executable runs about 40 times faster than CPython on this benchmark.
 - No structs, enums, pointers or heap memory, no bitwise operators, and `str`
   only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
-- Output is `printf` only, and there is no input, no files and no standard
+- Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.
 - Arrays are fixed-size and one-dimensional.
 - Windows isn't tested or supported natively; use WSL.

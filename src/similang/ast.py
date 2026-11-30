@@ -1,8 +1,8 @@
 """Syntax tree.
 
 The parser builds it; the semantic pass then fills in `ty` on every
-expression, resolves every name to its Symbol, and wraps operands that need
-an int -> float conversion in an implicit Cast. Code generation trusts those
+expression and resolves every name to its Symbol. Conversions are always
+written (`as`), so sema never inserts any. Code generation trusts the
 annotations and never re-derives a type.
 """
 
@@ -92,6 +92,8 @@ class Call(Expr):
     callee: str
     args: list[Expr]
     sym: Symbol | None = field(default=None, kw_only=True)
+    # print and println: (C format string, how each argument is converted), set by sema
+    plan: tuple[str, tuple[str, ...]] | None = field(default=None, kw_only=True)
 
 
 @dataclass(eq=False)

@@ -1,0 +1,6 @@
+hello 42 true str
+[   42] [42   ] [00042] [ff] [FF] [10]
+-5 fb 18446744073709551615 ffffffffffffffff
+[3.142] [      2.50] [1.234568e+04] [2.5] 0.333333
+[    ab] [cd    ] [Hi] {braces} 100%
+no newline

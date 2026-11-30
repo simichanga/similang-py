@@ -1,0 +1,65 @@
+error[E0225]: 'e' doesn't apply to i32; convert it with `as f64` first
+ --> print_spec.simi:7:21
+  |
+7 |     println("{:e}", n);
+  |             ------  ^ this is i32
+  |             |
+  |             '{:e}' is the placeholder for it
+
+error[E0225]: 'x' doesn't apply to f64; floats take 'e'
+ --> print_spec.simi:8:21
+  |
+8 |     println("{:x}", x);
+  |             ------  ^ this is f64
+  |             |
+  |             '{:x}' is the placeholder for it
+
+error[E0225]: a precision only applies to floats and strings, not i32
+ --> print_spec.simi:9:22
+  |
+9 |     println("{:.2}", n);
+  |             -------  ^ this is i32
+  |             |
+  |             '{:.2}' is the placeholder for it
+
+error[E0225]: 'c' prints a byte as a character, so it needs u8 or i8, not u64
+  --> print_spec.simi:10:21
+   |
+10 |     println("{:c}", big);
+   |             ------  ^^^ this is u64
+   |             |
+   |             '{:c}' is the placeholder for it
+
+error[E0225]: only numbers can be zero-padded, not str
+  --> print_spec.simi:11:22
+   |
+11 |     println("{:05}", "text");
+   |             -------  ^^^^^^ this is str
+   |             |
+   |             '{:05}' is the placeholder for it
+
+error[E0225]: '{:<05}' pads with zeros on the right, which would change the number
+  --> print_spec.simi:12:23
+   |
+12 |     println("{:<05}", n);
+   |             --------  ^ this is i32
+   |             |
+   |             '{:<05}' is the placeholder for it
+
+error[E0225]: 'x' doesn't apply to bool
+  --> print_spec.simi:13:21
+   |
+13 |     println("{:x}", flag);
+   |             ------  ^^^^ this is bool
+   |             |
+   |             '{:x}' is the placeholder for it
+
+error[E0225]: can't print an array
+  --> print_spec.simi:14:19
+   |
+14 |     println("{}", list);
+   |                   ^^^^ [i32; 2] has no printed form
+   |
+   = help: print the elements one by one
+
+error: aborting due to 8 previous errors

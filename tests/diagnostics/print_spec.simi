@@ -1,0 +1,16 @@
+fn main() -> i32 {
+    let n: i32 = 3;
+    let big: u64 = 7;
+    let x: f64 = 1.5;
+    let flag: bool = true;
+    let list: [i32; 2] = [1, 2];
+    println("{:e}", n);
+    println("{:x}", x);
+    println("{:.2}", n);
+    println("{:c}", big);
+    println("{:05}", "text");
+    println("{:<05}", n);
+    println("{:x}", flag);
+    println("{}", list);
+    return 0;
+}

@@ -13,6 +13,6 @@ fn main() -> int {
             }
         }
     }
-    printf("%d\n", count);
+    println("{}", count);
     return 0;
 }

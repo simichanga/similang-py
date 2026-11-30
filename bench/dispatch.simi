@@ -43,8 +43,8 @@ fn run(n: int, op: int) -> int {
 fn main() -> int {
     let n: int = arg(0);
     let op: int = arg(1);
-    printf("%d\n", run(n, op));
+    println("{}", run(n, op));
     // other opcodes are used too, but rarely
-    printf("%d %d %d\n", step(n, 0), step(n, 5), step(n, 8));
+    println("{} {} {}", step(n, 0), step(n, 5), step(n, 8));
     return 0;
 }

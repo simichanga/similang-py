@@ -18,19 +18,19 @@ fn escape_time(cr: float, ci: float) -> int {
 
 fn shade(iterations: int) -> void {
     if iterations == max_iter {
-        printf("@");
+        print("@");
     } else if iterations > 30 {
-        printf("%%");
+        print("%");
     } else if iterations > 15 {
-        printf("*");
+        print("*");
     } else if iterations > 8 {
-        printf("+");
+        print("+");
     } else if iterations > 5 {
-        printf(":");
+        print(":");
     } else if iterations > 3 {
-        printf(".");
+        print(".");
     } else {
-        printf(" ");
+        print(" ");
     }
 }
 
@@ -41,7 +41,7 @@ fn main() -> int {
         for (let x: int = 0; x < cols; x++) {
             shade(escape_time(-2.2 + 3.2 * (x as float) / (cols as float), -1.2 + 2.4 * (y as float) / (rows as float)));
         }
-        printf("\n");
+        println("");
     }
     return 0;
 }

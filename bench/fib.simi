@@ -7,6 +7,6 @@ fn fib(n: int) -> int {
 }
 
 fn main() -> int {
-    printf("%d\n", fib(arg(0)));
+    println("{}", fib(arg(0)));
     return 0;
 }

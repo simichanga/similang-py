@@ -114,6 +114,23 @@ An int is 32 bits signed: -2147483648 to 2147483647.""",
 
 Each `%d`, `%f`, `%s`... needs one argument of the right type, `%d` for int and bool,
 `%f` `%e` `%g` for float, `%s` for str. Use `%%` for a literal percent sign.""",
+    "E0223": """A print or println template is malformed.
+
+The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write
+`{{` and `}}` for literal braces:
+
+    println("{} has {:>5} items, {:08.3} full", name, count, ratio);
+
+A spec is `[<|>][0][width][.precision][x|X|o|c|e]`.""",
+    "E0224": """The number of placeholders and arguments differ.
+
+Every `{}` takes one argument, in order. Add the missing arguments or remove the extra
+placeholders.""",
+    "E0225": """A placeholder doesn't suit its argument.
+
+`x`, `X` and `o` print integers in hex and octal, `c` prints a u8 or i8 as a character,
+`e` prints a float in exponent form, a precision applies to floats and strings, and `0`
+pads numbers only. Arrays and void values can't be printed.""",
     "E0214": """An array initialiser is wrong.
 
 An array is created from a literal that has to match its declared length:
@@ -152,6 +169,15 @@ finite value), `MAX`, `EPSILON`, `MIN_POSITIVE`, `INFINITY`, `NEG_INFINITY` and 
     "W0001": """Unreachable code.
 
 A statement after `return`, `break`, `continue` or an infinite loop can never run.""",
+    "W0003": """printf is deprecated.
+
+print and println check their template against the argument types, so a format can't
+disagree with its arguments:
+
+    printf("%d items\n", n);   // old
+    println("{} items", n);      // new
+
+Numbers print with `{}`, hex with `{:x}`, widths and precision as in `{:8.3}`.""",
     "W0002": """An expression's result is never used.
 
     1 + 2;     // computes a value and throws it away

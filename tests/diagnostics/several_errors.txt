@@ -25,6 +25,14 @@ help: convert it explicitly with `as f64`
 7 |     let y: int = half(flag as f64);
   |                           +++++++
 
+warning[W0003]: printf is deprecated; use print or println
+ --> several_errors.simi:8:5
+  |
+8 |     printf("%d\n", y, y);
+  |     ^^^^^^^^^^^^^^^^^^^^ use println("{}", x) instead
+  |
+  = help: print checks its template against the arguments' types; see `similang explain W0003`
+
 error[E0213]: format string expects 1 argument(s), 2 given
  --> several_errors.simi:8:12
   |
@@ -52,4 +60,4 @@ error[E0206]: 'main' can reach the end without returning a value
    |
    = help: end the function with a return, or make every branch return a value
 
-error: aborting due to 5 previous errors
+error: aborting due to 5 previous errors; 1 warning emitted

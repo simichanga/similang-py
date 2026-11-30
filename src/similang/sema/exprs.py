@@ -13,6 +13,7 @@ from similang.diagnostics import UNTIL_EOL, Diagnostic, Span
 from similang.sema.base import CheckerBase, known
 from similang.sema.format import check_printf
 from similang.sema.names import similar_name
+from similang.sema.printing import check_print
 from similang.types import (
     STORABLE,
     ArrayType,
@@ -390,8 +391,15 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         if sym.kind is A.SymbolKind.BUILTIN and sym.name == "printf":
             e.sym = sym
+            self.warn("W0003", "printf is deprecated; use print or println", e.span).primary(
+                'use println("{}", x) instead'
+            ).help("print checks its template against the arguments' types; see `similang explain W0003`")
             check_printf(self, e)
             return sym.ty
+        if sym.kind is A.SymbolKind.BUILTIN and sym.name in ("print", "println"):
+            e.sym = sym
+            check_print(self, e, newline=sym.name == "println")
+            return Type.VOID
         if sym.kind is A.SymbolKind.BUILTIN and sym.name == "len":
             e.sym = sym
             if len(e.args) != 1:

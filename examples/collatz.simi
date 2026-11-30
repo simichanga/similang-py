@@ -23,6 +23,6 @@ fn main() -> int {
             best_len = len;
         }
     }
-    printf("%d takes %d steps\n", best, best_len);
+    println("{} takes {} steps", best, best_len);
     return 0;
 }

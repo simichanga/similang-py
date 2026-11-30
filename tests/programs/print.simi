@@ -1,0 +1,14 @@
+// print and println: placeholders, width, fill, radix and precision specs.
+fn main() -> i32 {
+    let a: i8 = -5;
+    let b: u64 = 18446744073709551615;
+    let c: f32 = 2.5;
+    println("hello {} {} {}", 42, true, "str");
+    println("[{:5}] [{:<5}] [{:05}] [{:x}] [{:X}] [{:o}]", 42, 42, 42, 255, 255, 8);
+    println("{} {:x} {} {:x}", a, a, b, b);
+    println("[{:.3}] [{:10.2}] [{:e}] [{}] {}", 3.14159, 2.5, 12345.678, c, 1.0 / 3.0);
+    println("[{:>6}] [{:6}] [{:c}{:c}] {{braces}} 100%", "ab", "cd", 72 as u8, 105 as u8);
+    print("no newline");
+    print("\n");
+    return 0;
+}

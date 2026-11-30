@@ -33,6 +33,6 @@ fn main() -> int {
             }
         }
     }
-    printf("%d %d\n", best, best_len);
+    println("{} {}", best, best_len);
     return 0;
 }

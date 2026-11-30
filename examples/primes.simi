@@ -16,12 +16,12 @@ fn main() -> int {
     for (let n: int = 2; n < 100; n++) {
         if is_prime(n) {
             count++;
-            printf("%4d", n);
+            print("{:4}", n);
             if count % 10 == 0 {
-                printf("\n");
+                println("");
             }
         }
     }
-    printf("\n%d primes\n", count);
+    println("\n{} primes", count);
     return 0;
 }

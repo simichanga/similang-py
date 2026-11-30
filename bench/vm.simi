@@ -88,6 +88,6 @@ fn main() -> int {
     emit(10, 7, 0, 0, 0);
     reg[0] = arg(0);
     let steps: int = run();
-    printf("%d %d %d\n", steps, reg[1], reg[2]);
+    println("{} {} {}", steps, reg[1], reg[2]);
     return 0;
 }

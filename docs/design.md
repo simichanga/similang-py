@@ -29,12 +29,14 @@ Made with the project owner (marked "owner") or by the implementer (marked
 | Enums | Tagged unions that can carry data, with a `match` expression. Needed for `Option` and `Result` in the standard library. | owner |
 | Integers | `i8 i16 i32 i64 u8 u16 u32 u64`, plus `isize` and `usize` for pointer-sized values and `f32`, `f64` for floats. **Shipped.** | owner (family), default (`isize`, `usize`, `f32`, `f64`) |
 | Aliases | `byte` is an alias of `u8`; `bit` is an alias of `bool`. **Shipped.** | owner |
+| Struct literals | Not allowed directly in an `if` or `while` condition (wrap them in parentheses), as in Rust. | owner |
+| Generic call syntax | Left open until generics are built. | owner |
 | Booleans in expressions | `and`, `or`, `not` are accepted wherever `&&`, `||`, `!` are. Both spellings stay. **Shipped.** | owner (`and`, `or`), default (`not`) |
 | Return types | Always written: `-> T`, including `-> void`. Omitting the arrow is an error with a fix-it. **Shipped.** | owner |
 | `int` and `float` | Kept as aliases of `i32` and `f64` for now, so existing programs keep working; messages use the canonical names. They can be deprecated later with a fix-it. **Shipped as aliases.** | default (changed from removing them) |
 | Conversions | No implicit conversion between numeric types. Literals adapt to their context, range-checked, and an integer literal may stand for a float only on its own, never through arithmetic. Explicit conversion with `as` (the call form `T(x)` means the same). **Shipped.** | default |
-| Overflow | A named check in the safety checker, on by default. Wrapping arithmetic is requested explicitly. | default |
-| Output | `print` and `println` with checked placeholders (`{}`, `{:x}`, `{:08.3}` and so on) replace `printf`. | owner |
+| Overflow | A named check in the safety checker, on by default. Wrapping arithmetic is requested explicitly. **Not built**: arithmetic wraps today. | default |
+| Output | `print` and `println` with checked placeholders (`{}`, `{:x}`, `{:08.3}` and so on) replace `printf`. **Shipped**; `printf` is deprecated (W0003) and will be removed once the tests have moved over. | owner |
 | Interop | `extern "C"` declarations for C functions and assembly symbols; scalars and pointers only at first. | owner |
 | Build | Link with system tools, drive the linker directly, cross-compile with `--target`, and emit static and shared libraries. | owner |
 | Platforms | Windows is a first-class target, with a debugger story (see below). | owner |
@@ -81,7 +83,7 @@ Each phase lands green in CI before the next one starts.
    spans carry a file id and length, and `similang explain CODE` prints the
    longer explanation of a code. The generated IR is byte-identical to before.
 2. **Surface syntax.** Mandatory `-> T`, `and`/`or`/`not`, the integer and float
-   families, `as` conversions, `print`/`println`. The Python reference model
+   families, `as` conversions, `print`/`println` (done; bitwise operators remain). The Python reference model
    used by the differential tests grows first: unsigned division and
    remainder, comparisons, widening and narrowing casts.
 3. **Data and memory.** Structs, enums with `match`, pointers, references and
