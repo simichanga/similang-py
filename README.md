@@ -117,10 +117,17 @@ fn main() -> int {
 }
 ```
 
-- Operators, loosest to tightest: `||`, `&&`, `== !=`, `< <= > >=`,
-  `+ -`, `* / %`, unary `- !`, then calls, indexing and postfix `++ --`.
-  `&&` and `||` short-circuit. They can also be written `and` and `or`, and
-  `!` as `not`; the spellings are interchangeable.
+- Operators, loosest to tightest: `||`, `&&`, `== !=`, `< <= > >=`, `|`, `^`,
+  `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`, then calls, indexing and postfix
+  `++ --`. `&&` and `||` short-circuit. They can also be written `and` and `or`,
+  and `!` as `not`; the spellings are interchangeable.
+- The bitwise operators `& | ^ ~ << >>` (and `&= |= ^= <<= >>=`) work on integers.
+  As in Rust, and unlike C, they bind tighter than comparisons, so `x & mask == 0`
+  means `(x & mask) == 0`. `>>` is arithmetic on signed types and logical on
+  unsigned ones. The amount of a shift may be any integer type, and a constant
+  amount of the type's width or more is a compile error (E0226); one that is only
+  known at run time is checked, and reports its line instead of being undefined.
+  Integer literals can be written `0xFF`, `0b1010_0101`, `0o17` and `1_000_000`.
 - Every function states its return type: `-> int`, or `-> void` for one that
   returns nothing. Leaving it out is an error with a fix-it.
 - There are no implicit conversions between types. Literals adapt to their
@@ -433,8 +440,7 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- No structs, enums, pointers or heap memory, no bitwise operators, and `str`
-  only holds literals. Arithmetic always wraps; there is no overflow checking
+- No structs, enums, pointers or heap memory, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
 - Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.

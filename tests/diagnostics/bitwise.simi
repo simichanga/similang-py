@@ -1,0 +1,12 @@
+fn main() -> i32 {
+    let flag: bool = true;
+    let ratio: f64 = 0.5;
+    let small: u8 = 1;
+    let wide: i64 = 2;
+    let a: bool = flag & flag;
+    let b: f64 = ratio | ratio;
+    let c: i64 = small ^ wide;
+    let d: u8 = small << 8;
+    let e: bool = ~flag;
+    return 0;
+}

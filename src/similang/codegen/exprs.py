@@ -20,6 +20,7 @@ from similang.codegen.consts import (
     I1,
     I8,
     I32,
+    I64,
     INT_CMP,
     LLVM_TYPES,
     ArrayStorage,
@@ -103,7 +104,7 @@ class ExprMixin(CodeGenBase):
                 return self.b.load(self._element_ptr(e))
             case A.Unary():
                 v = self._expr(e.operand)
-                if e.op == "!":
+                if e.op in ("!", "~"):
                     return self.b.not_(v)
                 assert isinstance(e.ty, Type)
                 return self.b.fneg(v) if e.ty.is_float else self.b.neg(v)
@@ -141,6 +142,9 @@ class ExprMixin(CodeGenBase):
                 return self.b.icmp_unsigned(e.op, lhs, rhs)
             return self.b.icmp_signed(e.op, lhs, rhs)
         assert isinstance(e.ty, Type)
+        if e.op in ("<<", ">>"):
+            assert isinstance(e.right.ty, Type)
+            return self._shift(e.op, e.ty, lhs, rhs, e.right.ty, e.span.line)
         return self._arith(e.op, e.ty, lhs, rhs, e.span.line)
 
     def _arith(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
@@ -166,7 +170,38 @@ class ExprMixin(CodeGenBase):
                 return b.mul(lhs, rhs)
             case "/" | "%":
                 return self._int_divide(op, ty, lhs, rhs, line)
+            case "&":
+                return b.and_(lhs, rhs)
+            case "|":
+                return b.or_(lhs, rhs)
+            case "^":
+                return b.xor(lhs, rhs)
         raise AssertionError(f"unhandled operator {op}")
+
+    def _shift(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, amount_ty: Type, line: int) -> ir.Value:
+        """lhs << rhs or lhs >> rhs. An amount of `ty.bits` or more is a run-time error, not a poison value.
+
+        `>>` is arithmetic for signed types and logical for unsigned ones.
+        """
+        b = self.b
+        llty = LLVM_TYPES[ty]
+        constant = isinstance(rhs, ir.Constant) and 0 <= int(rhs.constant) < ty.bits
+        extend = b.sext if amount_ty.is_signed else b.zext
+        wide = rhs if amount_ty.bits == 64 else extend(rhs, I64)
+        if not constant:
+            trap_bb = b.append_basic_block("shift.range")
+            ok_bb = b.append_basic_block("shift.ok")
+            # one unsigned compare also rejects negative amounts
+            self._cold_branch(b, b.icmp_unsigned(">=", wide, ir.Constant(I64, ty.bits)), trap_bb, ok_bb)
+            b.position_at_end(trap_bb)
+            message = "runtime error: shift amount out of range for %d-bit value on line %d\n"
+            b.call(self._error("shift", message, 2), [ir.Constant(I32, ty.bits), ir.Constant(I32, line)])
+            b.unreachable()
+            b.position_at_end(ok_bb)
+        amount = wide if ty.bits == 64 else b.trunc(wide, llty)
+        if op == "<<":
+            return b.shl(lhs, amount)
+        return b.ashr(lhs, amount) if ty.is_signed else b.lshr(lhs, amount)
 
     def _int_divide(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
         b = self.b

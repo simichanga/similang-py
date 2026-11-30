@@ -113,6 +113,20 @@ class StmtMixin(CheckerBase):
             because = (sym.span, f"'{name}' is declared here") if sym is not None and sym.span.line else None
             stmt.value = self._coerce(stmt.value, target, f"'{name}'", because)
             return
+        if stmt.op in ("&=", "|=", "^=", "<<=", ">>="):
+            if not (isinstance(target, Type) and target.is_integer and isinstance(value_ty, Type)) or not (
+                value_ty.is_integer or value_ty is Type.INT_LIT
+            ):
+                self.error("E0203", f"'{stmt.op}' needs integers, found {target} and {value_ty}", stmt.span).primary(
+                    f"found {target} and {value_ty}"
+                ).help(f"'{stmt.op}' works on integers; use `and`, `or` for bools")
+            elif stmt.op in ("<<=", ">>="):
+                if value_ty is Type.INT_LIT:
+                    self._apply(stmt.value, Type.U32)
+                self._check_shift_amount(target, stmt.value, stmt.value.span)
+            else:
+                stmt.value = self._coerce(stmt.value, target, f"'{name}'")
+            return
         if not (target.is_numeric and value_ty.is_numeric):
             self.error("E0203", f"'{stmt.op}' needs numbers, found {target} and {value_ty}", stmt.span).primary(
                 f"found {target} and {value_ty}"

@@ -28,14 +28,21 @@ INFIX: dict[T, int] = {
     T.LE: 4,
     T.GT: 4,
     T.GE: 4,
-    T.PLUS: 5,
-    T.MINUS: 5,
-    T.STAR: 6,
-    T.SLASH: 6,
-    T.PERCENT: 6,
+    # as in Rust, and unlike C, the bitwise operators bind tighter than the
+    # comparisons, so `x & mask == 0` means `(x & mask) == 0`
+    T.PIPE: 5,
+    T.CARET: 6,
+    T.AMP: 7,
+    T.SHL: 8,
+    T.SHR: 8,
+    T.PLUS: 9,
+    T.MINUS: 9,
+    T.STAR: 10,
+    T.SLASH: 10,
+    T.PERCENT: 10,
 }
-AS_POWER = 8  # `x as T` binds tighter than * and /, looser than unary minus
-PREFIX_POWER = 9
+AS_POWER = 11  # `x as T` binds tighter than * and /, looser than unary minus
+PREFIX_POWER = 12
 
 ASSIGN_OPS = {
     T.ASSIGN: "=",
@@ -44,6 +51,11 @@ ASSIGN_OPS = {
     T.STAR_ASSIGN: "*=",
     T.SLASH_ASSIGN: "/=",
     T.PERCENT_ASSIGN: "%=",
+    T.AMP_ASSIGN: "&=",
+    T.PIPE_ASSIGN: "|=",
+    T.CARET_ASSIGN: "^=",
+    T.SHL_ASSIGN: "<<=",
+    T.SHR_ASSIGN: ">>=",
 }
 
 STATEMENT_STARTS = {T.LET, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, T.LBRACE}
@@ -337,7 +349,7 @@ class Parser:
                 return self._postfix(A.IntLit(span, -num.value))
             assert isinstance(num.value, float)
             return self._postfix(A.FloatLit(span, -num.value))
-        if tok.kind in (T.MINUS, T.BANG):
+        if tok.kind in (T.MINUS, T.BANG, T.TILDE):
             self._advance()
             operand = self._expression(PREFIX_POWER)
             text = "!" if tok.kind is T.BANG else tok.text  # "not" is the same operator as "!"

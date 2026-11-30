@@ -156,5 +156,10 @@ class StmtMixin(CodeGenBase):
         value = self._expr(stmt.value)
         if stmt.op != "=":
             current = self.b.load(slot)
-            value = self._arith(stmt.op[0], ty, current, value, stmt.span.line)
+            op = stmt.op[:-1]
+            if op in ("<<", ">>"):
+                assert isinstance(stmt.value.ty, Type)
+                value = self._shift(op, ty, current, value, stmt.value.ty, stmt.span.line)
+            else:
+                value = self._arith(op, ty, current, value, stmt.span.line)
         self.b.store(value, slot)

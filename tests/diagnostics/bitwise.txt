@@ -1,0 +1,52 @@
+error[E0203]: can't apply '&' to bool and bool
+ --> bitwise.simi:6:24
+  |
+6 |     let a: bool = flag & flag;
+  |                   ---- ^ ---- bool
+  |                   |    |
+  |                   |    no '&' for bool and bool
+  |                   bool
+  |
+  = help: bitwise operators work on integers; use `and`, `or` and `not` for bools
+
+error[E0203]: can't apply '|' to f64 and f64
+ --> bitwise.simi:7:24
+  |
+7 |     let b: f64 = ratio | ratio;
+  |                  ----- ^ ----- f64
+  |                  |     |
+  |                  |     no '|' for f64 and f64
+  |                  f64
+  |
+  = help: bitwise operators work on integers, not floats
+
+error[E0203]: can't apply '^' to u8 and i64
+ --> bitwise.simi:8:24
+  |
+8 |     let c: i64 = small ^ wide;
+  |                  ----- ^ ---- i64
+  |                  |     |
+  |                  |     no '^' for u8 and i64
+  |                  u8
+  |
+  = help: the two sides have different types; convert one with `as`, e.g. `x as u8`
+
+error[E0226]: shifting a u8 by 8 is out of range
+ --> bitwise.simi:9:26
+  |
+9 |     let d: u8 = small << 8;
+  |                          ^ u8 has 8 bits
+  |
+  = help: the amount must be less than 8
+
+error[E0203]: unary '~' needs an integer, found bool
+  --> bitwise.simi:10:19
+   |
+10 |     let e: bool = ~flag;
+   |                   ^---- bool
+   |                   |
+   |                   '~' needs an integer
+   |
+   = help: '~' flips the bits of an integer; use `not` to negate a bool
+
+error: aborting due to 5 previous errors

@@ -15,6 +15,9 @@ def _is_ident_char(ch: str) -> bool:
     return _is_ident_start(ch) or ch.isdigit()
 
 
+RADIX = {"x": (16, "0123456789abcdefABCDEF"), "b": (2, "01"), "o": (8, "01234567")}
+
+
 class Lexer:
     def __init__(self, source: str, diags: Diagnostics, file: int = 0) -> None:
         self.src = source
@@ -111,32 +114,62 @@ class Lexer:
             return Token(T.TYPE, text, span)
         return Token(KEYWORDS.get(text, T.IDENT), text, span)
 
+    def _digits(self, allowed: str = "0123456789") -> None:
+        """Consume digits, and underscores between them (1_000_000)."""
+        while True:
+            ch = self._peek()
+            if (ch != "" and ch in allowed) or (ch == "_" and self._peek(1) != "" and self._peek(1) in allowed):
+                self._advance()
+            else:
+                return
+
+    def _radix_number(self, span: Span) -> Token:
+        """0x1F, 0b1010 or 0o17."""
+        start = self.i
+        base, allowed = RADIX[self._peek(1).lower()]
+        self._advance()
+        self._advance()
+        self._digits(allowed)
+        text = self.src[start : self.i]
+        digits = text[2:].replace("_", "")
+        if not digits:
+            self.diags.error(f"{text!r} has no digits after the prefix", self._span(), code="E0005").help(
+                "write the digits right after the prefix, like 0xFF, 0b1010 or 0o17"
+            )
+            return Token(T.INT, text, span, 0)
+        if _is_ident_start(self._peek()) or self._peek().isdigit():
+            self.diags.error(f"invalid digit in the number {text + self._peek()!r}", self._span(), code="E0005").help(
+                f"a base-{base} number only uses the digits {allowed[: base if base <= 10 else 10]}"
+                + ("and a-f" if base == 16 else "")
+            )
+        return Token(T.INT, text, span, int(digits, base))
+
     def _number(self, span: Span) -> Token:
         start = self.i
+        if self._peek() == "0" and self._peek(1).lower() in RADIX and self._peek(1) != "":
+            return self._radix_number(span)
         is_float = False
-        while self._peek().isdigit():
-            self._advance()
+        self._digits()
         if self._peek() == "." and self._peek(1).isdigit():
             is_float = True
             self._advance()
-            while self._peek().isdigit():
-                self._advance()
+            self._digits()
         if self._peek() in ("e", "E"):
             sign = 1 if self._peek(1) in ("+", "-") else 0
             if self._peek(1 + sign).isdigit():
                 is_float = True
                 for _ in range(1 + sign):
                     self._advance()
-                while self._peek().isdigit():
-                    self._advance()
+                self._digits()
         text = self.src[start : self.i]
         if _is_ident_start(self._peek()):
             self.diags.error(f"invalid suffix on number {text!r}", self._span(), code="E0005").help(
                 "put a space or an operator between a number and a name"
             )
+        clean = text.replace("_", "")
         if is_float:
-            return Token(T.FLOAT, text, span, float(text))
-        return Token(T.INT, text, span, int(text))
+            return Token(T.FLOAT, text, span, float(clean))
+        return Token(T.INT, text, span, int(clean))
 
     def _string(self, span: Span) -> Token:
         start = self.i

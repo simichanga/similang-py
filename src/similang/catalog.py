@@ -114,6 +114,16 @@ An int is 32 bits signed: -2147483648 to 2147483647.""",
 
 Each `%d`, `%f`, `%s`... needs one argument of the right type, `%d` for int and bool,
 `%f` `%e` `%g` for float, `%s` for str. Use `%%` for a literal percent sign.""",
+    "E0226": """A constant shift amount is out of range.
+
+Shifting an integer by its own width or more has no meaningful result, so a constant
+amount must be smaller than the number of bits:
+
+    let x: u8 = 1 << 8;       // error: u8 has 8 bits
+    let y: u8 = 1 << 7;       // fine
+
+A shift amount that is only known at run time is checked when the program runs, and
+reports the line if it is out of range.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

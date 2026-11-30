@@ -83,7 +83,7 @@ Each phase lands green in CI before the next one starts.
    spans carry a file id and length, and `similang explain CODE` prints the
    longer explanation of a code. The generated IR is byte-identical to before.
 2. **Surface syntax.** Mandatory `-> T`, `and`/`or`/`not`, the integer and float
-   families, `as` conversions, `print`/`println` (done; bitwise operators remain). The Python reference model
+   families, `as` conversions, `print`/`println`, bitwise operators and radix literals (all done). The Python reference model
    used by the differential tests grows first: unsigned division and
    remainder, comparisons, widening and narrowing casts.
 3. **Data and memory.** Structs, enums with `match`, pointers, references and

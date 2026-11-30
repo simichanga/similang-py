@@ -27,6 +27,18 @@ class T(Enum):
     SLASH_ASSIGN = auto()
     PERCENT_ASSIGN = auto()
 
+    AMP = auto()
+    PIPE = auto()
+    CARET = auto()
+    TILDE = auto()
+    SHL = auto()
+    SHR = auto()
+    AMP_ASSIGN = auto()
+    PIPE_ASSIGN = auto()
+    CARET_ASSIGN = auto()
+    SHL_ASSIGN = auto()
+    SHR_ASSIGN = auto()
+
     EQ = auto()
     NE = auto()
     LT = auto()
@@ -102,6 +114,17 @@ OPERATORS: list[tuple[str, T]] = sorted(
         ("*=", T.STAR_ASSIGN),
         ("/=", T.SLASH_ASSIGN),
         ("%=", T.PERCENT_ASSIGN),
+        ("&", T.AMP),
+        ("|", T.PIPE),
+        ("^", T.CARET),
+        ("~", T.TILDE),
+        ("<<", T.SHL),
+        (">>", T.SHR),
+        ("&=", T.AMP_ASSIGN),
+        ("|=", T.PIPE_ASSIGN),
+        ("^=", T.CARET_ASSIGN),
+        ("<<=", T.SHL_ASSIGN),
+        (">>=", T.SHR_ASSIGN),
         ("==", T.EQ),
         ("!=", T.NE),
         ("<", T.LT),

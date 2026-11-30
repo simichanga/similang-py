@@ -26,6 +26,8 @@ from similang.types import (
 INT_CONSTANTS = ("MIN", "MAX", "BITS")
 FLOAT_CONSTANTS = ("MIN", "MAX", "EPSILON", "MIN_POSITIVE", "INFINITY", "NEG_INFINITY", "NAN")
 ARITHMETIC = {"+", "-", "*", "/", "%"}
+BITWISE = {"&", "|", "^"}
+SHIFT = {"<<", ">>"}
 ORDERING = {"<", "<=", ">", ">="}
 EQUALITY = {"==", "!="}
 LOGICAL = {"&&", "||"}
@@ -73,9 +75,10 @@ class ExprMixin(CheckerBase):
                     ).help(f"{target} holds {low} to {high}")
             case A.Binary():
                 self._apply(expr.left, target)
-                self._apply(expr.right, target)
+                if expr.op not in SHIFT:  # a shift amount has a type of its own
+                    self._apply(expr.right, target)
             case A.Unary():
-                if target.is_integer and not target.is_signed:
+                if expr.op == "-" and target.is_integer and not target.is_signed:
                     self.error("E0203", f"can't negate an unsigned {target} value", expr.span).primary(
                         f"{target} has no negative values"
                     )
@@ -254,11 +257,15 @@ class ExprMixin(CheckerBase):
             return ty
         if e.op == "!" and ty is Type.BOOL:
             return ty
-        wanted = "a number" if e.op == "-" else "a bool"
+        if e.op == "~" and isinstance(ty, Type) and (ty.is_integer or ty is Type.INT_LIT):
+            return ty
+        wanted = {"-": "a number", "~": "an integer"}.get(e.op, "a bool")
         diag = self.error("E0203", f"unary '{e.op}' needs {wanted}, found {ty}", known(e.op_span, e.span))
         diag.primary(f"'{e.op}' needs {wanted}").secondary(e.operand.span, str(ty))
         if e.op == "!" and isinstance(ty, Type) and (ty.is_integer or ty is Type.INT_LIT):
             diag.help("compare it first: x != 0")
+        elif e.op == "~" and ty is Type.BOOL:
+            diag.help("'~' flips the bits of an integer; use `not` to negate a bool")
         return Type.ERROR
 
     def _binary(self, e: A.Binary) -> Ty:
@@ -267,7 +274,11 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         op = e.op
 
-        if op in LOGICAL:
+        if op in BITWISE | SHIFT:
+            ty = self._bitwise(e, lt, rt)
+            if ty is not None:
+                return ty
+        elif op in LOGICAL:
             if lt is Type.BOOL and rt is Type.BOOL:
                 return Type.BOOL
         elif isinstance(lt, Type) and isinstance(rt, Type) and lt.is_numeric and rt.is_numeric:
@@ -286,7 +297,14 @@ class ExprMixin(CheckerBase):
         diag = self.error("E0203", f"can't apply '{op}' to {lt} and {rt}{hint}", known(e.op_span, e.span))
         diag.primary(f"no '{op}' for {lt} and {rt}")
         diag.secondary(e.left.span, str(lt)).secondary(e.right.span, str(rt))
-        if op in LOGICAL:
+        if op in BITWISE | SHIFT:
+            if Type.BOOL in (lt, rt):
+                diag.help("bitwise operators work on integers; use `and`, `or` and `not` for bools")
+            elif Type.FLOAT_LIT in (lt, rt) or (isinstance(lt, Type) and lt.is_float):
+                diag.help("bitwise operators work on integers, not floats")
+            elif op in BITWISE:
+                diag.help(f"the two sides have different types; convert one with `as`, e.g. `x as {lt}`")
+        elif op in LOGICAL:
             diag.help("'&&' and '||' need a bool on both sides; compare a number with != 0 to get one")
         elif hint:
             diag.help("comparing strings isn't supported yet")
@@ -303,6 +321,27 @@ class ExprMixin(CheckerBase):
         elif Type.FLOAT_LIT in (lt, rt):
             diag.help("a float literal can't be combined with an integer; convert the integer with `as`")
         return Type.ERROR
+
+    def _bitwise(self, e: A.Binary, lt: Ty, rt: Ty) -> Ty | None:
+        """The type of `a & b`, `a | b`, `a ^ b`, `a << n` and `a >> n`; None if the operands don't fit."""
+        if not (isinstance(lt, Type) and isinstance(rt, Type)):
+            return None
+        if not ((lt.is_integer or lt is Type.INT_LIT) and (rt.is_integer or rt is Type.INT_LIT)):
+            return None
+        if e.op in BITWISE:
+            return self._unify(e.left, e.right, lt, rt)
+        # a shift keeps the type of its left side; the amount can be any integer type
+        if rt is Type.INT_LIT:
+            self._apply(e.right, Type.U32)
+        self._check_shift_amount(e.left.ty, e.right, e.right.span)
+        return lt
+
+    def _check_shift_amount(self, ty: Ty, amount: A.Expr, span: Span) -> None:
+        """A constant shift amount that can't be right is an error now, not a run-time surprise."""
+        if isinstance(ty, Type) and ty.is_integer and isinstance(amount, A.IntLit) and amount.value >= ty.bits:
+            self.error("E0226", f"shifting a {ty} by {amount.value} is out of range", span).primary(
+                f"{ty} has {ty.bits} bits"
+            ).help(f"the amount must be less than {ty.bits}")
 
     def _unify(self, left: A.Expr, right: A.Expr, lt: Type, rt: Type) -> Type | None:
         """The common type of two numeric operands, settling literals; None if they don't agree."""

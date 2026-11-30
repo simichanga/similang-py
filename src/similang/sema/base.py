@@ -5,7 +5,7 @@ from __future__ import annotations
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Diagnostic, Diagnostics, Span
 from similang.sema.names import Scopes
-from similang.types import ArrayType, Ty
+from similang.types import ArrayType, Ty, Type
 
 
 def known(span: Span, fallback: Span) -> Span:
@@ -36,6 +36,12 @@ class CheckerBase:
         raise NotImplementedError
 
     def _default(self, expr: A.Expr) -> Ty:
+        raise NotImplementedError
+
+    def _apply(self, expr: A.Expr, target: Type) -> None:
+        raise NotImplementedError
+
+    def _check_shift_amount(self, ty: Ty, amount: A.Expr, span: Span) -> None:
         raise NotImplementedError
 
     def _coerce(self, expr: A.Expr, target: Ty, what: str, because: tuple[Span, str] | None = None) -> A.Expr:

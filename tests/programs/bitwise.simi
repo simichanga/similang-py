@@ -1,0 +1,25 @@
+// Bitwise operators and shifts, hex, binary and octal literals, compound forms.
+fn popcount(x: u32) -> u32 {
+    let n: u32 = 0;
+    while x != 0 {
+        x &= x - 1;
+        n++;
+    }
+    return n;
+}
+
+fn main() -> i32 {
+    let flags: u8 = 0b1010_0101;
+    println("{} {} {}", flags & 0x0F, flags | 0x0F, flags ^ 0xFF);
+    println("{} {}", ~flags, flags >> 4);
+    println("{:x} {}", 0xDEAD_BEEF as u32, 1 << 10);
+    println("{} {}", popcount(255), popcount(0xF0F0));
+    let h: u32 = 2166136261;
+    for (let i: i32 = 0; i < 4; i++) {
+        h ^= (i as u32) + 97;
+        h *= 16777619;
+        h ^= h >> 13;
+    }
+    println("{}", h);
+    return 0;
+}
