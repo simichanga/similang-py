@@ -32,6 +32,12 @@ class CheckerBase:
     def _expr(self, e: A.Expr) -> Ty:
         raise NotImplementedError
 
+    def _value(self, e: A.Expr) -> Ty:
+        raise NotImplementedError
+
+    def _default(self, expr: A.Expr) -> Ty:
+        raise NotImplementedError
+
     def _coerce(self, expr: A.Expr, target: Ty, what: str, because: tuple[Span, str] | None = None) -> A.Expr:
         raise NotImplementedError
 

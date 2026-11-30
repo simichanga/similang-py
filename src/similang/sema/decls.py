@@ -80,9 +80,9 @@ class DeclMixin(CheckerBase):
             )
         elif isinstance(ty, ArrayType):
             if ty.element not in ELEMENT_TYPES:
-                self.error("E0219", f"arrays of {ty.element} aren't supported; use int, float or bool", span).primary(
-                    f"can't have an array of {ty.element}"
-                ).help("array elements are int, float or bool")
+                self.error(
+                    "E0219", f"arrays of {ty.element} aren't supported; use an integer, float or bool type", span
+                ).primary(f"can't have an array of {ty.element}").help("array elements are integers, floats or bools")
             elif param and ty.length is not None:
                 self.error("E0219", f"array parameters are written [{ty.element}], without a length", span).primary(
                     "remove the length"

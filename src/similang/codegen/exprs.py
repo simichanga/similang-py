@@ -1,4 +1,10 @@
-"""Expressions, constants, calls, casts and arithmetic."""
+"""Expressions, constants, calls, casts and arithmetic.
+
+Sema has already given every expression a concrete type, so the width and
+signedness of each operation come straight from it: signed and unsigned
+integers divide and compare differently, narrowing truncates, widening
+extends according to the source's signedness.
+"""
 
 from __future__ import annotations
 
@@ -18,18 +24,28 @@ from similang.codegen.consts import (
 from similang.types import ArrayType, Type
 
 
+def int_constant(ty: Type, value: int) -> ir.Constant:
+    """An integer constant, written in two's complement so unsigned values print validly."""
+    half = 1 << (ty.bits - 1)
+    return ir.Constant(LLVM_TYPES[ty], ((value + half) % (1 << ty.bits)) - half)
+
+
 class ExprMixin(CodeGenBase):
     def _constant(self, e: A.Expr) -> ir.Constant:
         match e:
             case A.IntLit() | A.BoolLit():
-                assert isinstance(e.ty, Type)
-                return ir.Constant(LLVM_TYPES[e.ty], int(e.value))
+                ty = e.ty
+                assert isinstance(ty, Type) and not ty.is_literal
+                if ty.is_float:
+                    return ir.Constant(LLVM_TYPES[ty], float(e.value))
+                if ty is Type.BOOL:
+                    return ir.Constant(LLVM_TYPES[ty], int(e.value))
+                return int_constant(ty, int(e.value))
             case A.FloatLit():
-                return ir.Constant(F64, e.value)
+                assert isinstance(e.ty, Type) and e.ty.is_float
+                return ir.Constant(LLVM_TYPES[e.ty], e.value)
             case A.StrLit():
                 return self._string(e.value)
-            case A.Cast(operand=A.IntLit() as lit) if e.target is Type.FLOAT:
-                return ir.Constant(F64, float(lit.value))
         raise AssertionError(f"not a constant: {e!r}")
 
     def _string(self, text: str) -> ir.Constant:
@@ -59,7 +75,8 @@ class ExprMixin(CodeGenBase):
                 v = self._expr(e.operand)
                 if e.op == "!":
                     return self.b.not_(v)
-                return self.b.fneg(v) if e.ty is Type.FLOAT else self.b.neg(v)
+                assert isinstance(e.ty, Type)
+                return self.b.fneg(v) if e.ty.is_float else self.b.neg(v)
             case A.Binary():
                 return self._binary(e)
             case A.Call():
@@ -72,7 +89,7 @@ class ExprMixin(CodeGenBase):
                 assert isinstance(ty, Type)
                 slot = self._place_ptr(e.target)
                 old = self.b.load(slot)
-                one = ir.Constant(LLVM_TYPES[ty], 1 if ty is Type.INT else 1.0)
+                one = ir.Constant(LLVM_TYPES[ty], 1.0 if ty.is_float else 1)
                 op = "+" if e.op == "++" else "-"
                 self.b.store(self._arith(op, ty, old, one, e.span.line), slot)
                 return old
@@ -83,13 +100,14 @@ class ExprMixin(CodeGenBase):
             return self._logical(e)
         lhs, rhs = self._expr(e.left), self._expr(e.right)
         operand_ty = e.left.ty
+        assert isinstance(operand_ty, Type)
         if e.op in INT_CMP:
-            if operand_ty is Type.FLOAT:
+            if operand_ty.is_float:
                 # != must be true when either side is NaN, as in C
                 if e.op == "!=":
                     return self.b.fcmp_unordered("!=", lhs, rhs)
                 return self.b.fcmp_ordered(e.op, lhs, rhs)
-            if operand_ty is Type.BOOL:
+            if operand_ty is Type.BOOL or not operand_ty.is_signed:
                 return self.b.icmp_unsigned(e.op, lhs, rhs)
             return self.b.icmp_signed(e.op, lhs, rhs)
         assert isinstance(e.ty, Type)
@@ -97,7 +115,7 @@ class ExprMixin(CodeGenBase):
 
     def _arith(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
         b = self.b
-        if ty is Type.FLOAT:
+        if ty.is_float:
             match op:
                 case "+":
                     return b.fadd(lhs, rhs)
@@ -117,12 +135,13 @@ class ExprMixin(CodeGenBase):
             case "*":
                 return b.mul(lhs, rhs)
             case "/" | "%":
-                return self._int_divide(op, lhs, rhs, line)
+                return self._int_divide(op, ty, lhs, rhs, line)
         raise AssertionError(f"unhandled operator {op}")
 
-    def _int_divide(self, op: str, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
+    def _int_divide(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
         b = self.b
-        zero = ir.Constant(I32, 0)
+        llty = LLVM_TYPES[ty]
+        zero = ir.Constant(llty, 0)
         trap_bb = b.append_basic_block("div.zero")
         ok_bb = b.append_basic_block("div.ok")
         self._cold_branch(b, b.icmp_signed("==", rhs, zero), trap_bb, ok_bb)
@@ -131,11 +150,13 @@ class ExprMixin(CodeGenBase):
         b.call(self._error("div_zero", "runtime error: division by zero on line %d\n", 1), [ir.Constant(I32, line)])
         b.unreachable()
 
-        # sdiv/srem overflow (and trap on x86) for INT_MIN / -1, so divide by 1
-        # instead and patch the result: x / -1 == -x (wrapping), x % -1 == 0
         b.position_at_end(ok_bb)
-        minus_one = b.icmp_signed("==", rhs, ir.Constant(I32, -1))
-        divisor = b.select(minus_one, ir.Constant(I32, 1), rhs)
+        if not ty.is_signed:
+            return b.udiv(lhs, rhs) if op == "/" else b.urem(lhs, rhs)
+        # sdiv/srem overflow (and trap on x86) for MIN / -1, so divide by 1
+        # instead and patch the result: x / -1 == -x (wrapping), x % -1 == 0
+        minus_one = b.icmp_signed("==", rhs, ir.Constant(llty, -1))
+        divisor = b.select(minus_one, ir.Constant(llty, 1), rhs)
         if op == "/":
             return b.select(minus_one, b.neg(lhs), b.sdiv(lhs, divisor))
         return b.select(minus_one, zero, b.srem(lhs, divisor))
@@ -187,13 +208,25 @@ class ExprMixin(CodeGenBase):
         attrs = ("alwaysinline",) if e in self.opts.decisions.inline_calls else ()
         return self.b.call(self.functions[e.sym], args, attrs=attrs)
 
+    def _vararg(self, v: ir.Value, ty: Type) -> ir.Value:
+        """Promote a printf argument the way C does for variadic calls."""
+        if ty is Type.BOOL:
+            return self.b.zext(v, I32)
+        if ty.is_integer and ty.bits < 32:
+            return self.b.sext(v, I32) if ty.is_signed else self.b.zext(v, I32)
+        if ty is Type.F32:
+            return self.b.fpext(v, F64)
+        return v
+
     def _builtin(self, e: A.Call, args: list[ir.Value]) -> ir.Value:
         b = self.b
         match e.callee:
             case "printf":
-                # C varargs: bool is promoted to int; float is already a double
-                args = [b.zext(v, I32) if a.ty is Type.BOOL else v for v, a in zip(args, e.args, strict=True)]
-                return b.call(self._printf(), args)
+                promoted = [args[0]]
+                for v, a in zip(args[1:], e.args[1:], strict=True):
+                    assert isinstance(a.ty, Type)
+                    promoted.append(self._vararg(v, a.ty))
+                return b.call(self._printf(), promoted)
             case "argc":
                 return b.load(self._argc)
             case "arg":
@@ -214,18 +247,25 @@ class ExprMixin(CodeGenBase):
         b = self.b
         if src is dst:
             return v
-        match (src, dst):
-            case (Type.INT, Type.FLOAT):
-                return b.sitofp(v, F64)
-            case (Type.BOOL, Type.FLOAT):
-                return b.uitofp(v, F64)
-            case (Type.FLOAT, Type.INT):
-                # plain fptosi is poison out of range; this clamps and maps NaN to 0
-                return b.call(self._fptosi_sat(), [v])
-            case (Type.BOOL, Type.INT):
-                return b.zext(v, I32)
-            case (Type.INT, Type.BOOL):
-                return b.icmp_signed("!=", v, ir.Constant(I32, 0))
-            case (Type.FLOAT, Type.BOOL):
-                return b.fcmp_unordered("!=", v, ir.Constant(F64, 0.0))
+        dst_ll = LLVM_TYPES[dst]
+        if dst is Type.BOOL:
+            if src.is_float:
+                return b.fcmp_unordered("!=", v, ir.Constant(LLVM_TYPES[src], 0.0))
+            return b.icmp_unsigned("!=", v, ir.Constant(LLVM_TYPES[src], 0))
+        if src is Type.BOOL:
+            return b.uitofp(v, dst_ll) if dst.is_float else b.zext(v, dst_ll)
+        if src.is_integer and dst.is_integer:
+            if dst.bits > src.bits:
+                return b.sext(v, dst_ll) if src.is_signed else b.zext(v, dst_ll)
+            if dst.bits < src.bits:
+                return b.trunc(v, dst_ll)  # wraps, as in Rust and C
+            return v  # same width, only the signedness differs
+        if src.is_integer and dst.is_float:
+            return b.sitofp(v, dst_ll) if src.is_signed else b.uitofp(v, dst_ll)
+        if src.is_float and dst.is_integer:
+            # a plain fptosi/fptoui is poison out of range; the saturating
+            # forms clamp to the type's limits and map NaN to 0
+            return b.call(self._fp_to_int_sat(src, dst), [v])
+        if src.is_float and dst.is_float:
+            return b.fpext(v, dst_ll) if dst.bits > src.bits else b.fptrunc(v, dst_ll)
         raise AssertionError(f"unhandled cast {src} -> {dst}")

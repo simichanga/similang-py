@@ -2,10 +2,10 @@ error[E0206]: 'pick' can reach the end without returning a value
  --> missing_return.simi:5:1
   |
 1 | fn pick(x: int) -> int {
-  |                    --- expected int because of this return type
+  |                    --- expected i32 because of this return type
 ...
 5 | }
-  | ^ reaches the end without returning a value of type int
+  | ^ reaches the end without returning a value of type i32
   |
   = help: end the function with a return, or make every branch return a value
 

@@ -1,15 +1,15 @@
-error[E0202]: variable 'n' expects int, found float
- --> mismatched_let.simi:2:18
+error[E0202]: variable 'n' expects i32, found f64
+ --> mismatched_let.simi:3:18
   |
-2 |     let n: int = 2.5;
-  |            ---   ^^^ expected int, found float
+3 |     let n: int = ratio;
+  |            ---   ^^^^^ expected i32, found f64
   |            |
   |            expected due to this type
   |
-  = note: converting a float to an int truncates toward zero and saturates at the limits
-help: convert it explicitly with int(...)
+  = note: converting a float to an integer truncates toward zero and saturates at the limits
+help: convert it explicitly with `as i32`
   |
-2 |     let n: int = int(2.5);
-  |                  ++++   +
+3 |     let n: int = ratio as i32;
+  |                       +++++++
 
 error: aborting due to 1 previous error

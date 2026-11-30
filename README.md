@@ -60,9 +60,35 @@ Integer program arguments go after `--` (see `arg` below).
 
 ## The language
 
-Types are `int` (32-bit, signed), `float` (64-bit IEEE), `bool`, `str`
-(string literals) and `void`, plus fixed-size arrays of `int`, `float` and
-`bool`. Every variable has a declared type and an initial value.
+The types are:
+
+| | |
+| --- | --- |
+| signed integers | `i8` `i16` `i32` `i64` `isize` |
+| unsigned integers | `u8` `u16` `u32` `u64` `usize` |
+| floats | `f32` `f64` (IEEE 754) |
+| other | `bool`, `str` (string literals), `void` |
+| arrays | `[T; N]`, for any integer, float or bool `T` |
+
+`isize` and `usize` are pointer-sized, 64 bits on every target so far. A few
+spellings are aliases: `int` is `i32`, `float` is `f64`, `byte` is `u8` and
+`bit` is `bool`; messages always use the canonical name. Every variable has a
+declared type and an initial value.
+
+Integer arithmetic wraps at the width of its type, signed division truncates
+toward zero, and unsigned types divide and compare as unsigned. Conversions are
+always written: `x as u8` wraps between integer types, rounds when it goes to a
+float, and saturates when a float goes to an integer (NaN gives 0). `as` binds
+tighter than `*` and looser than a leading minus, so `-x as i64` is `(-x) as
+i64`; `i64(x)` means the same as `x as i64`.
+
+Numeric literals have no type of their own until something around them gives
+one: in `x + 1` the 1 becomes whatever x is, in `let b: u8 = 200` it becomes a
+u8, and a value that doesn't fit is an error, not a silent wrap. A literal
+being converted takes the target's type (`5000000000 as i64` is fine, `300 as
+u8` is out of range). An integer literal can stand for a float on its own,
+`x / 2`, but never through arithmetic: `let x: f64 = 7 / 2;` is an error rather
+than a quiet float division.
 
 ```
 let greeting: str = "hello";        // globals take a literal
@@ -86,7 +112,7 @@ fn main() -> int {
     while scratch[1] > 10 && !false {
         scratch[1] -= 1;
     }
-    printf("%s: %d %.2f\n", greeting, scratch[1], average(scratch[1], 1));
+    printf("%s: %d %.2f\n", greeting, scratch[1], average(scratch[1] as float, 1.0));
     return int(average(3, 4));      // explicit cast, truncates
 }
 ```
@@ -97,22 +123,28 @@ fn main() -> int {
   `!` as `not`; the spellings are interchangeable.
 - Every function states its return type: `-> int`, or `-> void` for one that
   returns nothing. Leaving it out is an error with a fix-it.
-- The only implicit conversion is `int` to `float`. Everything else needs
-  `int(x)`, `float(x)` or `bool(x)`.
+- There are no implicit conversions between types. Literals adapt to their
+  surroundings (`x + 1` makes the 1 whatever x is, and `let b: u8 = 200`
+  makes it a u8, range-checked), but a value of one type never turns into
+  another by itself: write `x as f64`, or `f64(x)`.
 - Functions can be called before they're defined, and recursion (including
   mutual recursion) works.
 - `printf` is built in. The compiler checks literal format strings against
-  the argument types, so `printf("%d", 1.5)` is a compile error.
+  the argument types, so `printf("%d", 1.5)` is a compile error. Integers up
+  to 32 bits print with `%d` (signed) and `%u`, `%x`, `%o` (unsigned); 64-bit
+  ones need `ll`, as in `%lld`, `%llu` and `%llx`; floats use `%f`, `%e`, `%g`.
+  A `print` with its own formatting is planned to replace it.
 - `arg(i)` returns the i-th integer program argument and `argc()` how many
   there are. With `run` they come from the command line after `--`; a native
   executable parses its own arguments and rejects anything that isn't a
   32-bit integer.
-- `len(a)` is the length of an array.
+- `len(a)` is the length of an array, as an `i32`.
 - The parentheses around `if` and `while` conditions are optional. The braces
   aren't.
 
-Arrays: `let a: [T; N] = [x, y, z]` or `[value; N]`, with `T` one of `int`,
-`float`, `bool`. Parameters are written `[T]` and carry their length along. A
+Arrays: `let a: [T; N] = [x, y, z]` or `[value; N]`, with `T` an integer, float or
+bool type. Parameters are written `[T]` and carry their length along. Any
+integer type can index an array. A
 local array holds at most 16,384 elements (bigger ones belong at the top
 level); there is no whole-array assignment and no returning arrays.
 
@@ -136,19 +168,19 @@ suggests the closest one that exists.
 
 ```
 $ similang check mismatched_let.simi
-error[E0202]: variable 'n' expects int, found float
- --> mismatched_let.simi:2:18
+error[E0202]: variable 'n' expects i32, found f64
+ --> mismatched_let.simi:3:18
   |
-2 |     let n: int = 2.5;
-  |            ---   ^^^ expected int, found float
+3 |     let n: int = ratio;
+  |            ---   ^^^^^ expected i32, found f64
   |            |
   |            expected due to this type
   |
-  = note: converting a float to an int truncates toward zero and saturates at the limits
-help: convert it explicitly with int(...)
+  = note: converting a float to an integer truncates toward zero and saturates at the limits
+help: convert it explicitly with `as i32`
   |
-2 |     let n: int = int(2.5);
-  |                  ++++   +
+3 |     let n: int = ratio as i32;
+  |                       +++++++
 
 error: aborting due to 1 previous error
 ```
@@ -201,6 +233,7 @@ source --lexer--> tokens --parser--> AST --sema--> typed AST --codegen--> LLVM I
 | `compiler.py` | Pipeline, optimisation, JIT, object emission, linking |
 | `profile.py`, `pgo.py`, `tuner.py` | Profiles, the optimisation policy, the pipeline tuner |
 | `runner.py` | Runs programs in a child process, with timeouts |
+| `diagnostics.py`, `render.py`, `catalog.py` | Spans and diagnostics, their rustc-style rendering, and the `explain` texts |
 | `diagnostics.py`, `render.py`, `catalog.py` | Spans and diagnostics, their rustc-style rendering, and the `explain` texts |
 | `cli.py` | The `similang` command |
 
@@ -329,8 +362,9 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- Types are limited: one integer width (32-bit), no unsigned or byte types, no
-  structs, enums, pointers or heap memory, and `str` only holds literals.
+- No structs, enums, pointers or heap memory, no bitwise operators, and `str`
+  only holds literals. Arithmetic always wraps; there is no overflow checking
+  yet.
 - Output is `printf` only, and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.
 - Arrays are fixed-size and one-dimensional.

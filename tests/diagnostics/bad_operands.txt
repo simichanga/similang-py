@@ -1,12 +1,12 @@
-error[E0203]: can't apply '+' to int and bool
+error[E0203]: can't apply '+' to {integer} and bool
  --> bad_operands.simi:2:22
   |
 2 |     let ok: bool = 1 + true;
   |                    - ^ ---- bool
   |                    | |
-  |                    | no '+' for int and bool
-  |                    int
+  |                    | no '+' for {integer} and bool
+  |                    {integer}
   |
-  = help: a bool isn't a number; convert it first with int(...)
+  = help: a bool isn't a number; convert it first with `as`
 
 error: aborting due to 1 previous error

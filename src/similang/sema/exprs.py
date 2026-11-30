@@ -1,4 +1,10 @@
-"""Type checking of expressions."""
+"""Type checking of expressions.
+
+Numeric literals start out with a placeholder type ({integer} or {float}) and
+take a real one from their surroundings, the way Rust does: in `x + 1` the 1
+becomes whatever x is, and in `let b: u8 = 200` it becomes u8, with its range
+checked. Two concrete numeric types never mix implicitly; `as` converts.
+"""
 
 from __future__ import annotations
 
@@ -7,27 +13,91 @@ from similang.diagnostics import UNTIL_EOL, Diagnostic, Span
 from similang.sema.base import CheckerBase, known
 from similang.sema.format import check_printf
 from similang.sema.names import similar_name
-from similang.types import INT_MAX, INT_MIN, ArrayType, Ty, Type, implicitly_converts
+from similang.types import (
+    STORABLE,
+    ArrayType,
+    Ty,
+    Type,
+    implicitly_converts,
+    int_range,
+)
 
 ARITHMETIC = {"+", "-", "*", "/", "%"}
 ORDERING = {"<", "<=", ">", ">="}
 EQUALITY = {"==", "!="}
 LOGICAL = {"&&", "||"}
-CASTABLE = (Type.INT, Type.FLOAT, Type.BOOL)
+# what a literal becomes when nothing around it says
+DEFAULT_INT = Type.I32
+DEFAULT_FLOAT = Type.F64
+LITERAL_MIN, LITERAL_MAX = -(2**63), 2**64 - 1  # beyond this no integer type could hold it
+
+
+def _is_bare_integer(e: A.Expr) -> bool:
+    """A lone integer literal (a leading minus is already part of it): no arithmetic inside."""
+    return isinstance(e, A.IntLit)
 
 
 class ExprMixin(CheckerBase):
-    # ---- conversions ----
+    # ---- literals and conversions ----
+
+    def _settle(self, expr: A.Expr, target: Type) -> bool:
+        """Give a literal-typed expression the concrete type `target`.
+
+        False when it can't take that type (a float literal as an integer, say).
+        """
+        if target.is_integer:
+            if expr.ty is Type.FLOAT_LIT:
+                return False
+        elif target.is_float:
+            # An integer literal may stand for a float on its own (`x / 2`), but
+            # never through arithmetic: `7 / 2` must not quietly turn into a
+            # float division. Write 7.0 / 2.0, or convert a typed value.
+            if expr.ty is Type.INT_LIT and not _is_bare_integer(expr):
+                return False
+        else:
+            return False
+        self._apply(expr, target)
+        return True
+
+    def _apply(self, expr: A.Expr, target: Type) -> None:
+        expr.ty = target
+        match expr:
+            case A.IntLit() if target.is_integer:
+                low, high = int_range(target)
+                if not low <= expr.value <= high:
+                    self.error("E0211", f"integer literal {expr.value} doesn't fit in {target}", expr.span).primary(
+                        f"out of range for {target}"
+                    ).help(f"{target} holds {low} to {high}")
+            case A.Binary():
+                self._apply(expr.left, target)
+                self._apply(expr.right, target)
+            case A.Unary():
+                if target.is_integer and not target.is_signed:
+                    self.error("E0203", f"can't negate an unsigned {target} value", expr.span).primary(
+                        f"{target} has no negative values"
+                    )
+                self._apply(expr.operand, target)
+
+    def _default(self, expr: A.Expr) -> Ty:
+        """Give a literal that nothing constrains its default type: i32 or f64."""
+        if expr.ty is Type.INT_LIT:
+            self._apply(expr, DEFAULT_INT)
+        elif expr.ty is Type.FLOAT_LIT:
+            self._apply(expr, DEFAULT_FLOAT)
+        return expr.ty
+
+    def _value(self, e: A.Expr) -> Ty:
+        """Check an expression whose value is used as it comes, so literals take their default type."""
+        self._expr(e)
+        return self._default(e)
 
     def _coerce(self, expr: A.Expr, target: Ty, what: str, because: tuple[Span, str] | None = None) -> A.Expr:
         if expr.ty == target or Type.ERROR in (expr.ty, target):
             return expr
+        if isinstance(expr.ty, Type) and expr.ty.is_literal and isinstance(target, Type) and self._settle(expr, target):
+            return expr
         if implicitly_converts(expr.ty, target):
-            if not isinstance(target, Type):
-                return expr  # an [T; N] passed as [T]: by reference, nothing to convert
-            cast = A.Cast(expr.span, target, expr, implicit=True)
-            cast.ty = target
-            return cast
+            return expr  # an [T; N] passed as [T]: by reference, nothing to convert
         diag = self.error("E0202", f"{what} expects {target}, found {expr.ty}", expr.span)
         diag.primary(f"expected {target}, found {expr.ty}")
         if because is not None:
@@ -38,12 +108,26 @@ class ExprMixin(CheckerBase):
     @staticmethod
     def _conversion_help(diag: Diagnostic, expr: A.Expr, target: Ty) -> None:
         found = expr.ty
-        if found not in CASTABLE or target not in CASTABLE or expr.span.length >= UNTIL_EOL:
+        if not isinstance(found, Type) or not isinstance(target, Type):
             return
-        start = Span(expr.span.line, expr.span.col, 0, expr.span.file)
-        diag.suggest(start, f"{target}(", f"convert it explicitly with {target}(...)", ((expr.span.after(), ")"),))
-        if found is Type.FLOAT and target is Type.INT:
-            diag.note("converting a float to an int truncates toward zero and saturates at the limits")
+        if found is Type.FLOAT_LIT and target.is_integer:
+            diag.help("a float literal can't become an integer; write an integer literal, or convert with `as`")
+            return
+        if found not in STORABLE or target not in STORABLE or expr.span.length >= UNTIL_EOL:
+            return
+        if isinstance(expr, A.Name | A.IntLit | A.FloatLit | A.BoolLit | A.Call | A.Index):
+            diag.suggest(expr.span.after(), f" as {target}", f"convert it explicitly with `as {target}`")
+        else:
+            start = Span(expr.span.line, expr.span.col, 0, expr.span.file)
+            diag.suggest(
+                start, "(", f"convert it explicitly with `as {target}`", ((expr.span.after(), f") as {target}"),)
+            )
+        if found.is_float and target.is_integer:
+            diag.note("converting a float to an integer truncates toward zero and saturates at the limits")
+        elif (
+            found.is_integer and target.is_integer and (found.bits > target.bits or found.is_signed != target.is_signed)
+        ):
+            diag.note("converting between integer types wraps if the value doesn't fit")
 
     # ---- names and places ----
 
@@ -81,18 +165,18 @@ class ExprMixin(CheckerBase):
 
     def _index(self, e: A.Index) -> Ty:
         arr = self._variable(e.array)
-        idx = self._expr(e.index)
+        idx = self._value(e.index)
         if arr is Type.ERROR:
             return Type.ERROR
         if not isinstance(arr, ArrayType):
-            self.error("E0216", f"'{e.array.name}' is a {arr}, not an array", e.span).primary(
-                f"'{e.array.name}' is a {arr}"
+            self.error("E0216", f"'{e.array.name}' is not an array (its type is {arr})", e.span).primary(
+                f"'{e.array.name}' has type {arr}"
             ).help("only arrays can be indexed")
             return Type.ERROR
-        if idx not in (Type.INT, Type.ERROR):
-            self.error("E0216", f"an array index must be int, found {idx}", e.index.span).primary(
-                f"expected int, found {idx}"
-            ).help("convert it with int(...)")
+        if idx is not Type.ERROR and not (isinstance(idx, Type) and idx.is_integer):
+            self.error("E0216", f"an array index must be an integer, found {idx}", e.index.span).primary(
+                f"expected an integer, found {idx}"
+            ).help("convert it with `as usize` or `as i32`")
         elif isinstance(e.index, A.IntLit) and arr.length is not None and not 0 <= e.index.value < arr.length:
             diag = self.error(
                 "E0215",
@@ -113,14 +197,14 @@ class ExprMixin(CheckerBase):
     def _infer(self, e: A.Expr) -> Ty:
         match e:
             case A.IntLit():
-                if not INT_MIN <= e.value <= INT_MAX:
-                    self.error("E0211", f"integer literal {e.value} doesn't fit in a 32-bit int", e.span).primary(
-                        "out of range for int"
-                    ).help(f"an int is a 32-bit signed integer, from {INT_MIN} to {INT_MAX}")
+                if not LITERAL_MIN <= e.value <= LITERAL_MAX:
+                    self.error("E0211", f"integer literal {e.value} doesn't fit in any integer type", e.span).primary(
+                        "too large"
+                    ).help("the largest integer types, i64 and u64, hold up to 18446744073709551615 (u64)")
                     return Type.ERROR
-                return Type.INT
+                return Type.INT_LIT
             case A.FloatLit():
-                return Type.FLOAT
+                return Type.FLOAT_LIT
             case A.BoolLit():
                 return Type.BOOL
             case A.StrLit():
@@ -137,10 +221,10 @@ class ExprMixin(CheckerBase):
                 return self._cast(e)
             case A.IncDec():
                 ty = self._place(e.target)
-                if ty not in (Type.INT, Type.FLOAT, Type.ERROR):
-                    self.error("E0203", f"'{e.op}' needs an int or float variable, found {ty}", e.span).primary(
+                if ty is not Type.ERROR and not (isinstance(ty, Type) and (ty.is_integer or ty.is_float)):
+                    self.error("E0203", f"'{e.op}' needs a number variable, found {ty}", e.span).primary(
                         f"this is a {ty}"
-                    ).help(f"'{e.op}' only works on numbers")
+                    ).help(f"'{e.op}' only works on integers and floats")
                     return Type.ERROR
                 return ty
             case A.Index():
@@ -148,7 +232,7 @@ class ExprMixin(CheckerBase):
             case A.ArrayLit() | A.ArrayRepeat():
                 self.error("E0214", "an array literal can only initialise an array variable", e.span).primary(
                     "not allowed here"
-                ).help("store it in a variable first: let a: [int; 3] = [1, 2, 3];")
+                ).help("store it in a variable first: let a: [i32; 3] = [1, 2, 3];")
                 return Type.ERROR
         raise AssertionError(f"unhandled expression {type(e).__name__}")
 
@@ -156,14 +240,19 @@ class ExprMixin(CheckerBase):
         ty = self._expr(e.operand)
         if ty is Type.ERROR:
             return ty
-        if e.op == "-" and ty.is_numeric:
+        if e.op == "-" and isinstance(ty, Type) and ty.is_numeric:
+            if ty.is_integer and not ty.is_signed:
+                diag = self.error("E0203", f"can't negate an unsigned {ty} value", known(e.op_span, e.span))
+                diag.primary(f"{ty} has no negative values").secondary(e.operand.span, str(ty))
+                diag.help("use a signed type, or subtract from zero")
+                return Type.ERROR
             return ty
         if e.op == "!" and ty is Type.BOOL:
             return ty
         wanted = "a number" if e.op == "-" else "a bool"
         diag = self.error("E0203", f"unary '{e.op}' needs {wanted}, found {ty}", known(e.op_span, e.span))
         diag.primary(f"'{e.op}' needs {wanted}").secondary(e.operand.span, str(ty))
-        if e.op == "!" and ty is Type.INT:
+        if e.op == "!" and isinstance(ty, Type) and (ty.is_integer or ty is Type.INT_LIT):
             diag.help("compare it first: x != 0")
         return Type.ERROR
 
@@ -176,11 +265,15 @@ class ExprMixin(CheckerBase):
         if op in LOGICAL:
             if lt is Type.BOOL and rt is Type.BOOL:
                 return Type.BOOL
-        elif lt.is_numeric and rt.is_numeric:
-            common = Type.FLOAT if Type.FLOAT in (lt, rt) else Type.INT
-            e.left = self._coerce(e.left, common, "operand")
-            e.right = self._coerce(e.right, common, "operand")
-            return common if op in ARITHMETIC else Type.BOOL
+        elif isinstance(lt, Type) and isinstance(rt, Type) and lt.is_numeric and rt.is_numeric:
+            common = self._unify(e, lt, rt)
+            if common is not None:
+                if op in ARITHMETIC:
+                    return common
+                if common.is_literal:  # comparing two literals: they take their defaults
+                    self._default(e.left)
+                    self._default(e.right)
+                return Type.BOOL
         elif op in EQUALITY and lt is Type.BOOL and rt is Type.BOOL:
             return Type.BOOL
 
@@ -193,17 +286,49 @@ class ExprMixin(CheckerBase):
         elif hint:
             diag.help("comparing strings isn't supported yet")
         elif Type.BOOL in (lt, rt) and op in ARITHMETIC | ORDERING:
-            diag.help("a bool isn't a number; convert it first with int(...)")
+            diag.help("a bool isn't a number; convert it first with `as`")
+        elif (
+            isinstance(lt, Type)
+            and isinstance(rt, Type)
+            and lt.is_numeric
+            and rt.is_numeric
+            and not (lt.is_literal or rt.is_literal)
+        ):
+            diag.help(f"the two sides have different types; convert one with `as`, e.g. `x as {lt}`")
+        elif Type.FLOAT_LIT in (lt, rt):
+            diag.help("a float literal can't be combined with an integer; convert the integer with `as`")
         return Type.ERROR
+
+    def _unify(self, e: A.Binary, lt: Type, rt: Type) -> Type | None:
+        """The common type of two numeric operands, settling literals; None if they don't agree."""
+        if lt == rt:
+            return lt
+        if lt.is_literal and rt.is_literal:
+            # {integer} with {float}: only when the integer side is a plain literal
+            for side, other in ((e.left, rt), (e.right, lt)):
+                if side.ty is Type.INT_LIT and other is Type.FLOAT_LIT and not _is_bare_integer(side):
+                    return None
+            return Type.FLOAT_LIT
+        if lt.is_literal:
+            return rt if self._settle(e.left, rt) else None
+        if rt.is_literal:
+            return lt if self._settle(e.right, lt) else None
+        return None
 
     def _cast(self, e: A.Cast) -> Ty:
         ty = self._expr(e.operand)
+        if isinstance(ty, Type) and ty.is_literal:
+            # a literal being converted takes the target's type when it can, as in
+            # Rust: `5000000000 as i64` works and `300 as u8` is out of range
+            if not (e.target in STORABLE and self._settle(e.operand, e.target)):
+                self._default(e.operand)
+            ty = e.operand.ty
         if ty is Type.ERROR:
             return Type.ERROR
-        if e.target not in CASTABLE or ty not in CASTABLE:
+        if e.target not in STORABLE or ty not in STORABLE:
             self.error("E0212", f"can't convert {ty} to {e.target}", e.span).primary(
                 f"no conversion from {ty} to {e.target}"
-            ).help("only int, float and bool convert into one another")
+            ).help("numbers and bools convert into one another; strings and arrays don't convert")
             return Type.ERROR
         return e.target
 
@@ -233,7 +358,7 @@ class ExprMixin(CheckerBase):
                 self.error("E0220", f"len needs an array, found {e.args[0].ty}", e.args[0].span).primary(
                     f"expected an array, found {e.args[0].ty}"
                 )
-            return Type.INT
+            return Type.I32
         if sym.kind not in (A.SymbolKind.FUNCTION, A.SymbolKind.BUILTIN):
             self.error("E0201", f"'{e.callee}' is a variable, not a function", e.span).primary(
                 "not a function"

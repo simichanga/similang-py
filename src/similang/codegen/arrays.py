@@ -10,6 +10,7 @@ from similang import ast as A
 from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
     I32,
+    I64,
     LLVM_TYPES,
     ArrayStorage,
 )
@@ -35,7 +36,7 @@ class ArrayMixin(CodeGenBase):
         else:
             assert isinstance(init, A.ArrayRepeat)
             value = self._constant(init.value)
-            zero = value.constant == 0 and not (decl.element is Type.FLOAT and math.copysign(1.0, value.constant) < 0)
+            zero = value.constant == 0 and not (decl.element.is_float and math.copysign(1.0, value.constant) < 0)
             gv.initializer = ir.Constant(arr_ty, None) if zero else ir.Constant(arr_ty, [value] * decl.length)
         zero_idx = ir.Constant(I32, 0)
         return ArrayStorage(gv.gep([zero_idx, zero_idx]), ir.Constant(I32, decl.length))
@@ -78,15 +79,22 @@ class ArrayMixin(CodeGenBase):
         assert ix.array.sym is not None
         storage = self.values[ix.array.sym]
         assert isinstance(storage, ArrayStorage)
-        index = self._expr(ix.index)
+        index_ty = ix.index.ty
+        assert isinstance(index_ty, Type) and index_ty.is_integer
         b = self.b
+        index = self._expr(ix.index)
+        # widen to 64 bits by the index type's signedness, so a negative index
+        # becomes a huge unsigned number and fails the same check
+        if index_ty.bits < 64:
+            index = b.sext(index, I64) if index_ty.is_signed else b.zext(index, I64)
         bad_bb = b.append_basic_block("index.bad")
         ok_bb = b.append_basic_block("index.ok")
-        # one unsigned compare also rejects negative indices
-        self._cold_branch(b, b.icmp_unsigned(">=", index, storage.length), bad_bb, ok_bb)
+        self._cold_branch(b, b.icmp_unsigned(">=", index, b.zext(storage.length, I64)), bad_bb, ok_bb)
         b.position_at_end(bad_bb)
-        fmt = "runtime error: index %d is out of bounds for an array of length %d on line %d\n"
-        b.call(self._error("index", fmt, 3), [index, storage.length, ir.Constant(I32, ix.span.line)])
+        conv = "lld" if index_ty.is_signed else "llu"
+        fmt = f"runtime error: index %{conv} is out of bounds for an array of length %d on line %d\n"
+        error = self._error("index_signed" if index_ty.is_signed else "index_unsigned", fmt, 3, (I64, I32, I32))
+        b.call(error, [index, storage.length, ir.Constant(I32, ix.span.line)])
         b.unreachable()
         b.position_at_end(ok_bb)
         return b.gep(storage.base, [index], inbounds=True)

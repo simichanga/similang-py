@@ -35,7 +35,7 @@ class StmtMixin(CheckerBase):
             case A.Assign():
                 self._assign(stmt)
             case A.ExprStmt():
-                self._expr(stmt.expr)
+                self._value(stmt.expr)
                 if not isinstance(stmt.expr, A.Call | A.IncDec) and stmt.expr.ty is not Type.ERROR:
                     self.warn("W0002", "expression result is unused", stmt.span).primary(
                         "this value is never used"
@@ -93,8 +93,8 @@ class StmtMixin(CheckerBase):
         if ty not in (Type.BOOL, Type.ERROR):
             diag = self.error("E0204", f"{what} condition must be bool, found {ty}", cond.span)
             diag.primary(f"expected bool, found {ty}")
-            if ty in (Type.INT, Type.FLOAT) and cond.span.length < UNTIL_EOL:
-                zero = " != 0" if ty is Type.INT else " != 0.0"
+            if isinstance(ty, Type) and (ty.is_numeric) and cond.span.length < UNTIL_EOL:
+                zero = " != 0.0" if ty.is_float or ty is Type.FLOAT_LIT else " != 0"
                 diag.suggest(cond.span.after(), zero, "compare against zero to get a bool")
             else:
                 diag.help("a condition is a bool expression, such as x > 0 or a flag")
@@ -126,7 +126,7 @@ class StmtMixin(CheckerBase):
         ret = fn.ret
         if stmt.value is None:
             if ret is not Type.VOID:
-                diag = self.error("E0206", f"'{fn.name}' must return a {ret}", stmt.span)
+                diag = self.error("E0206", f"'{fn.name}' must return a value of type {ret}", stmt.span)
                 diag.primary("return needs a value")
                 if fn.ret_span.line:
                     diag.secondary(fn.ret_span, f"'{fn.name}' is declared to return {ret}")

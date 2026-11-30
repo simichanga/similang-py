@@ -62,6 +62,7 @@ class T(Enum):
     CONTINUE = auto()
     TRUE = auto()
     FALSE = auto()
+    AS = auto()
 
     TYPE = auto()
 
@@ -82,9 +83,9 @@ KEYWORDS: dict[str, T] = {
     "and": T.AND,
     "or": T.OR,
     "not": T.BANG,
+    "as": T.AS,
 }
 
-TYPE_NAMES = frozenset({"int", "float", "bool", "str", "void"})
 
 # longest match first, so "+=" wins over "+"
 OPERATORS: list[tuple[str, T]] = sorted(

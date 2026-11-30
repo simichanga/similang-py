@@ -55,7 +55,7 @@ def test_precedence_and_associativity() -> None:
     assert shape(first_expr("a || b && c")) == "(a || (b && c))"
     assert shape(first_expr("!a && -b < c")) == "((!a) && ((-b) < c))"
     assert shape(first_expr("(1 + 2) * f(3, x)")) == "((1 + 2) * f(3, x))"
-    assert shape(first_expr("int(x) + i++")) == "(int(x) + i++)"
+    assert shape(first_expr("int(x) + i++")) == "(i32(x) + i++)"
 
 
 def test_expression_spans_cover_the_whole_expression() -> None:
@@ -119,7 +119,7 @@ def test_for_header_parts_are_optional() -> None:
 
 def test_function_signature() -> None:
     fn = parse_ok("fn f(a: int, b: float) -> void { }").functions[0]
-    assert [(p.name, str(p.ty)) for p in fn.params] == [("a", "int"), ("b", "float")]
+    assert [(p.name, str(p.ty)) for p in fn.params] == [("a", "i32"), ("b", "f64")]
     assert str(fn.ret) == "void"
 
 

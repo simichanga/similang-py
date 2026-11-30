@@ -39,7 +39,7 @@ fn main() -> int {
     let cols: int = 72;
     for (let y: int = 0; y < rows; y++) {
         for (let x: int = 0; x < cols; x++) {
-            shade(escape_time(-2.2 + 3.2 * x / cols, -1.2 + 2.4 * y / rows));
+            shade(escape_time(-2.2 + 3.2 * (x as float) / (cols as float), -1.2 + 2.4 * (y as float) / (rows as float)));
         }
         printf("\n");
     }

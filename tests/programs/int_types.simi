@@ -1,0 +1,56 @@
+fn main() -> i32 {
+    // arithmetic wraps at every width
+    let a: u8 = 250;
+    a += 10;
+    let b: i8 = 127;
+    b += 1;
+    let c: u32 = 4294967295;
+    c += 1;
+    let big: i64 = 9223372036854775807;
+    big += 1;
+    printf("%d %d %u %lld\n", a, b, c, big);
+
+    // division truncates toward zero for signed types, and is plain for unsigned ones
+    let s: i16 = -7;
+    let u: u32 = 4000000000;
+    printf("%d %d %u %u\n", s / 2, s % 2, u / 3, u % 7);
+
+    // comparisons follow the signedness of the type
+    let hi: u8 = 200;
+    let neg: i8 = -1;
+    printf("%d %d %d\n", hi > 100, neg < 1, (hi as i8) < 0);
+
+    // conversions between integer types wrap
+    let minus: i32 = -1;
+    let wide: i64 = -1;
+    let three_hundred: i32 = 300;
+    printf("%u %d %llu %d\n", minus as u32, hi as i8, wide as u64, three_hundred as u8);
+
+    // float to integer saturates, and NaN becomes 0
+    let x: f64 = 3.99;
+    let neg_f: f64 = -5.5;
+    let huge: f64 = 1e20;
+    let nan: f64 = 0.0 / 0.0;
+    printf("%d %d %d %d %d\n", x as u8, neg_f as u8, huge as i32, 300.7 as u8, nan as i32);
+
+    // f32 rounds to 24 bits: 2^24 + 1 isn't representable
+    let f: f32 = 16777216.0;
+    let g: f32 = f + 1.0;
+    printf("%.0f %.0f %.17g\n", f, g, 0.1 as f32 as f64);
+
+    // byte is u8 and bit is bool
+    let flag: bit = true;
+    let packed: byte = 255;
+    printf("%d %d %d\n", flag as u8, packed as i32 + 1, (packed as bool) as i32);
+
+    // usize wraps too, and any integer type can index an array
+    let n: usize = 5;
+    let table: [i32; 4] = [10, 20, 30, 40];
+    let idx8: u8 = 3;
+    let idx64: i64 = 1;
+    printf("%llu %d %d\n", n - 6, table[idx8], table[idx64]);
+
+    let top: u64 = 18446744073709551615;
+    printf("%llu %llx\n", top, top);
+    return 0;
+}

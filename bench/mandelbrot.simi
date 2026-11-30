@@ -19,7 +19,7 @@ fn main() -> int {
     let count: int = 0;
     for (let y: int = 0; y < n; y++) {
         for (let x: int = 0; x < n; x++) {
-            if inside(-2.0 + 2.5 * x / n, -1.25 + 2.5 * y / n, 256) {
+            if inside(-2.0 + 2.5 * (x as float) / (n as float), -1.25 + 2.5 * (y as float) / (n as float), 256) {
                 count++;
             }
         }

@@ -6,11 +6,12 @@ from llvmlite import ir
 
 from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
-    F64,
     I32,
+    LLVM_TYPES,
     PTR,
     VOID,
 )
+from similang.types import Type
 
 
 class RuntimeMixin(CodeGenBase):
@@ -38,12 +39,16 @@ class RuntimeMixin(CodeGenBase):
             gv.linkage = "external"
         return b.load(gv)
 
-    def _error(self, key: str, fmt: str, nargs: int) -> ir.Function:
-        """A noreturn function that prints `fmt` to stderr and exits with 1."""
+    def _error(self, key: str, fmt: str, nargs: int, arg_types: tuple[ir.Type, ...] = ()) -> ir.Function:
+        """A noreturn function that prints `fmt` to stderr and exits with 1.
+
+        Its arguments are 32-bit integers unless `arg_types` says otherwise.
+        """
         name = f"similang.error.{key}"
         if name in self._runtime:
             return self._runtime[name]
-        fn = ir.Function(self.module, ir.FunctionType(VOID, [I32] * nargs), name=name)
+        types = list(arg_types) or [I32] * nargs
+        fn = ir.Function(self.module, ir.FunctionType(VOID, types), name=name)
         fn.linkage = "internal"
         for attr in ("noreturn", "cold", "noinline"):
             fn.attributes.add(attr)
@@ -62,5 +67,8 @@ class RuntimeMixin(CodeGenBase):
         b.unreachable()
         return fn
 
-    def _fptosi_sat(self) -> ir.Function:
-        return self._declare("llvm.fptosi.sat.i32.f64", I32, [F64])
+    def _fp_to_int_sat(self, src: Type, dst: Type) -> ir.Function:
+        """The saturating float-to-integer intrinsic for this pair of types."""
+        kind = "fptosi" if dst.is_signed else "fptoui"
+        name = f"llvm.{kind}.sat.i{dst.bits}.f{src.bits}"
+        return self._declare(name, LLVM_TYPES[dst], [LLVM_TYPES[src]])

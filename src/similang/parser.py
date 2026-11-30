@@ -16,7 +16,7 @@ from typing import NoReturn
 from similang import ast as A
 from similang.diagnostics import Diagnostics, Span
 from similang.tokens import T, Token
-from similang.types import ArrayType, Ty, Type
+from similang.types import ArrayType, Ty, Type, type_from_name
 
 # binding power of each infix operator; higher binds tighter
 INFIX: dict[T, int] = {
@@ -34,7 +34,8 @@ INFIX: dict[T, int] = {
     T.SLASH: 6,
     T.PERCENT: 6,
 }
-PREFIX_POWER = 7
+AS_POWER = 8  # `x as T` binds tighter than * and /, looser than unary minus
+PREFIX_POWER = 9
 
 ASSIGN_OPS = {
     T.ASSIGN: "=",
@@ -172,9 +173,9 @@ class Parser:
                 assert isinstance(size.value, int)
                 length = size.value
             self._expect(T.RBRACKET, "']'")
-            return ArrayType(Type.from_name(elem_tok.text), length)
+            return ArrayType(type_from_name(elem_tok.text), length)
         if self._at(T.TYPE):
-            return Type.from_name(self._advance().text)
+            return type_from_name(self._advance().text)
         self._fail(f"expected a type, found {self.tok.describe()}", label="expected a type", help=TYPE_HELP)
 
     def _type_and_span(self) -> tuple[Ty, Span]:
@@ -308,7 +309,16 @@ class Parser:
 
     def _expression(self, min_power: int = 0) -> A.Expr:
         left = self._prefix()
-        while (power := INFIX.get(self.tok.kind, 0)) > min_power:
+        while True:
+            if self._at(T.AS) and min_power < AS_POWER:
+                self._advance()
+                target, target_span = self._type_and_span()
+                if not isinstance(target, Type):
+                    self._fail("can't convert to an array type", target_span, code="E0104", label="not a scalar type")
+                left = A.Cast(left.span.to(target_span), target, left)
+                continue
+            if (power := INFIX.get(self.tok.kind, 0)) <= min_power:
+                break
             op = self._advance()
             right = self._expression(power)  # left-associative
             text = {T.AND: "&&", T.OR: "||"}.get(op.kind, op.text)  # "and" and "or" are the same operators
@@ -392,7 +402,7 @@ class Parser:
                         label=f"{len(args)} arguments given",
                         help=f"write one value to convert, like {tok.text}(x)",
                     )
-                return A.Cast(span, Type.from_name(tok.text), args[0])
+                return A.Cast(span, type_from_name(tok.text), args[0])
             case T.LPAREN:
                 expr = self._expression()
                 close = self._expect(T.RPAREN, "')'")

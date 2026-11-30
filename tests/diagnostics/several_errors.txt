@@ -1,29 +1,29 @@
-error[E0202]: variable 'y' expects int, found float
+error[E0202]: variable 'y' expects i32, found f64
  --> several_errors.simi:7:18
   |
 7 |     let y: int = half(flag);
-  |            ---   ^^^^^^^^^^ expected int, found float
+  |            ---   ^^^^^^^^^^ expected i32, found f64
   |            |
   |            expected due to this type
   |
-  = note: converting a float to an int truncates toward zero and saturates at the limits
-help: convert it explicitly with int(...)
+  = note: converting a float to an integer truncates toward zero and saturates at the limits
+help: convert it explicitly with `as i32`
   |
-7 |     let y: int = int(half(flag));
-  |                  ++++          +
+7 |     let y: int = half(flag) as i32;
+  |                            +++++++
 
-error[E0202]: argument 1 of 'half' expects float, found bool
+error[E0202]: argument 1 of 'half' expects f64, found bool
  --> several_errors.simi:7:23
   |
 1 | fn half(x: float) -> float {
   |         - parameter declared here
 ...
 7 |     let y: int = half(flag);
-  |                       ^^^^ expected float, found bool
-help: convert it explicitly with float(...)
+  |                       ^^^^ expected f64, found bool
+help: convert it explicitly with `as f64`
   |
-7 |     let y: int = half(float(flag));
-  |                       ++++++    +
+7 |     let y: int = half(flag as f64);
+  |                           +++++++
 
 error[E0213]: format string expects 1 argument(s), 2 given
  --> several_errors.simi:8:12
@@ -45,10 +45,10 @@ error[E0206]: 'main' can reach the end without returning a value
   --> several_errors.simi:10:1
    |
  5 | fn main() -> int {
-   |              --- expected int because of this return type
+   |              --- expected i32 because of this return type
 ...
 10 | }
-   | ^ reaches the end without returning a value of type int
+   | ^ reaches the end without returning a value of type i32
    |
    = help: end the function with a return, or make every branch return a value
 

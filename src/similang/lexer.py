@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from similang.diagnostics import Diagnostics, Span
-from similang.tokens import KEYWORDS, OPERATORS, TYPE_NAMES, T, Token
+from similang.tokens import KEYWORDS, OPERATORS, T, Token
+from similang.types import TYPE_NAMES
 
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"'}
 

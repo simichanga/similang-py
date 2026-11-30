@@ -12,16 +12,28 @@ from similang.types import Type
 
 I1 = ir.IntType(1)
 I8 = ir.IntType(8)
+I16 = ir.IntType(16)
 I32 = ir.IntType(32)
 I64 = ir.IntType(64)
+F32 = ir.FloatType()
 F64 = ir.DoubleType()
 PTR = I8.as_pointer()
 I32PTR = I32.as_pointer()
 VOID = ir.VoidType()
 
 LLVM_TYPES: dict[Type, ir.Type] = {
-    Type.INT: I32,
-    Type.FLOAT: F64,
+    Type.I8: I8,
+    Type.U8: I8,
+    Type.I16: I16,
+    Type.U16: I16,
+    Type.I32: I32,
+    Type.U32: I32,
+    Type.I64: I64,
+    Type.U64: I64,
+    Type.ISIZE: I64,  # pointer-sized: 64 bits on every target so far
+    Type.USIZE: I64,
+    Type.F32: F32,
+    Type.F64: F64,
     Type.BOOL: I1,
     Type.STR: PTR,
     Type.VOID: VOID,

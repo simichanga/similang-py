@@ -27,12 +27,12 @@ Made with the project owner (marked "owner") or by the implementer (marked
 | --- | --- | --- |
 | Memory model | Raw pointers `*T` with C semantics, plus references `&T` and `&mut T` checked by a simple lexical borrow check in the safety checker. Heap through a standard-library allocator built on `extern` malloc/free. No garbage collector and no destructors in the first version. | owner |
 | Enums | Tagged unions that can carry data, with a `match` expression. Needed for `Option` and `Result` in the standard library. | owner |
-| Integers | `i8 i16 i32 i64 u8 u16 u32 u64`, plus `isize` and `usize` for pointer-sized values and `f32`, `f64` for floats. | owner (family), default (`isize`, `usize`, `f32`, `f64`) |
-| Aliases | `byte` is an alias of `u8`; `bit` is an alias of `bool`. | owner |
+| Integers | `i8 i16 i32 i64 u8 u16 u32 u64`, plus `isize` and `usize` for pointer-sized values and `f32`, `f64` for floats. **Shipped.** | owner (family), default (`isize`, `usize`, `f32`, `f64`) |
+| Aliases | `byte` is an alias of `u8`; `bit` is an alias of `bool`. **Shipped.** | owner |
 | Booleans in expressions | `and`, `or`, `not` are accepted wherever `&&`, `||`, `!` are. Both spellings stay. **Shipped.** | owner (`and`, `or`), default (`not`) |
 | Return types | Always written: `-> T`, including `-> void`. Omitting the arrow is an error with a fix-it. **Shipped.** | owner |
-| `int` and `float` | Removed in favour of the sized names, with a "use i32" / "use f64" fix-it. | default |
-| Conversions | No implicit conversion between numeric types; literals adapt to their context. Explicit conversion with `as`. | default |
+| `int` and `float` | Kept as aliases of `i32` and `f64` for now, so existing programs keep working; messages use the canonical names. They can be deprecated later with a fix-it. **Shipped as aliases.** | default (changed from removing them) |
+| Conversions | No implicit conversion between numeric types. Literals adapt to their context, range-checked, and an integer literal may stand for a float only on its own, never through arithmetic. Explicit conversion with `as` (the call form `T(x)` means the same). **Shipped.** | default |
 | Overflow | A named check in the safety checker, on by default. Wrapping arithmetic is requested explicitly. | default |
 | Output | `print` and `println` with checked placeholders (`{}`, `{:x}`, `{:08.3}` and so on) replace `printf`. | owner |
 | Interop | `extern "C"` declarations for C functions and assembly symbols; scalars and pointers only at first. | owner |

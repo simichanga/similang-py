@@ -1,0 +1,20 @@
+error[E0203]: can't apply '+' to i64 and i8
+ --> mixed_integer_types.simi:4:27
+  |
+4 |     let total: i64 = wide + small;
+  |                      ---- ^ ----- i8
+  |                      |    |
+  |                      |    no '+' for i64 and i8
+  |                      i64
+  |
+  = help: the two sides have different types; convert one with `as`, e.g. `x as i64`
+
+error[E0211]: integer literal 300 doesn't fit in u8
+ --> mixed_integer_types.simi:5:26
+  |
+5 |     let byte_count: u8 = 300;
+  |                          ^^^ out of range for u8
+  |
+  = help: u8 holds 0 to 255
+
+error: aborting due to 2 previous errors
