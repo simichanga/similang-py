@@ -6,11 +6,23 @@ Diagnostics object. Codegen only runs on a tree that passed this stage.
 
 from __future__ import annotations
 
+import math
 import re
 
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Diagnostics, Span
-from similang.types import INT_MAX, INT_MIN, Type, implicitly_converts
+from similang.types import (
+    ELEMENT_TYPES,
+    INT_MAX,
+    INT_MIN,
+    MAX_GLOBAL_ARRAY,
+    MAX_GLOBAL_FILL,
+    MAX_LOCAL_ARRAY,
+    ArrayType,
+    Ty,
+    Type,
+    implicitly_converts,
+)
 
 # libc symbols the generated code links against; user code can't take them
 RESERVED_NAMES = frozenset({"exit", "fflush", "fprintf", "strtol", "stderr", "__stderrp"})
@@ -20,6 +32,7 @@ BUILTINS: dict[str, tuple[Type, list[Type]]] = {
     "printf": (Type.INT, []),
     "arg": (Type.INT, [Type.INT]),  # the program's i-th integer argument
     "argc": (Type.INT, []),
+    "len": (Type.INT, []),  # len(array), checked separately
 }
 
 ARITHMETIC = {"+", "-", "*", "/", "%"}
@@ -89,8 +102,8 @@ class Checker:
 
     def check(self, program: A.Program) -> None:
         self._push()
-        for name, (ret, params) in BUILTINS.items():
-            self.scopes[-1][name] = A.Symbol(name, A.SymbolKind.BUILTIN, ret, NO_SPAN, params)
+        for name, (ret, builtin_params) in BUILTINS.items():
+            self.scopes[-1][name] = A.Symbol(name, A.SymbolKind.BUILTIN, ret, NO_SPAN, list(builtin_params))
 
         # declare every global and function first, so functions can call each
         # other in any order
@@ -98,7 +111,7 @@ class Checker:
             if isinstance(item, A.Let):
                 self._global(item)
             else:
-                params = [p.ty for p in item.params]
+                params: list[Ty] = [p.ty for p in item.params]
                 item.sym = self._declare(A.Symbol(item.name, A.SymbolKind.FUNCTION, item.ret, item.span, params))
 
         self._check_main(program)
@@ -114,24 +127,86 @@ class Checker:
             self.diags.error("'main' must be declared as 'fn main() -> int'", main.span)
 
     def _global(self, let: A.Let) -> None:
-        if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit):
-            self.diags.error("a global must be initialised with a literal", let.init.span)
-            let.init.ty = Type.ERROR
-        else:
-            self._expr(let.init)
         self._check_storable(let.declared, let.span)
-        let.init = self._coerce(let.init, let.declared, f"global '{let.name}'")
+        if isinstance(let.declared, ArrayType):
+            self._array_init(let.init, let.declared, let.name, is_global=True)
+        else:
+            if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit):
+                self.diags.error("a global must be initialised with a literal", let.init.span)
+                let.init.ty = Type.ERROR
+            else:
+                self._expr(let.init)
+            let.init = self._coerce(let.init, let.declared, f"global '{let.name}'")
         let.sym = self._declare(A.Symbol(let.name, A.SymbolKind.GLOBAL, let.declared, let.span))
 
-    def _check_storable(self, ty: Type, span: Span) -> None:
+    def _check_storable(self, ty: Ty, span: Span, *, param: bool = False) -> None:
         if ty is Type.VOID:
             self.diags.error("a variable can't have type void", span)
+        elif isinstance(ty, ArrayType):
+            if ty.element not in ELEMENT_TYPES:
+                self.diags.error(f"arrays of {ty.element} aren't supported; use int, float or bool", span)
+            elif param and ty.length is not None:
+                self.diags.error(f"array parameters are written [{ty.element}], without a length", span)
+            elif not param and ty.length is None:
+                self.diags.error(f"an array variable needs a length, e.g. [{ty.element}; 10]", span)
+            elif ty.length is not None and ty.length < 1:
+                self.diags.error("an array needs at least one element", span)
+
+    def _array_init(self, init: A.Expr, declared: ArrayType, name: str, *, is_global: bool) -> None:
+        """Check `let name: [T; N] = [a, b, c]` or `= [value; N]`."""
+        elem, length = declared.element, declared.length
+        init.ty = declared
+        sane = elem in ELEMENT_TYPES and length is not None and length >= 1
+        if sane and length is not None:
+            limit = MAX_GLOBAL_ARRAY if is_global else MAX_LOCAL_ARRAY
+            if length > limit:
+                where = "" if is_global else "; declare it at the top level instead"
+                self.diags.error(f"arrays are limited to {limit} elements here{where}", init.span)
+        if isinstance(init, A.ArrayLit):
+            if sane and len(init.elements) != length:
+                self.diags.error(f"'{name}' has length {length}, but the literal has {len(init.elements)}", init.span)
+            for i, el in enumerate(init.elements):
+                self._expr(el)
+                if is_global:
+                    self._require_literal(el)
+                if sane:
+                    init.elements[i] = self._coerce(el, elem, f"element {i + 1} of '{name}'")
+        elif isinstance(init, A.ArrayRepeat):
+            self._expr(init.value)
+            if is_global:
+                self._require_literal(init.value)
+            if sane and init.count != length:
+                self.diags.error(f"'{name}' has length {length}, but [value; {init.count}] has {init.count}", init.span)
+            if (
+                sane
+                and is_global
+                and init.count > MAX_GLOBAL_FILL
+                and not _is_zero_literal(init.value)
+                and isinstance(init.value, A.IntLit | A.FloatLit | A.BoolLit)
+            ):
+                self.diags.error(
+                    f"a global filled with a non-zero value is limited to {MAX_GLOBAL_FILL} elements; "
+                    "fill it at run time instead",
+                    init.span,
+                )
+            if sane:
+                init.value = self._coerce(init.value, elem, f"the fill value of '{name}'")
+        else:
+            self._expr(init)
+            shape = f"[a, b, c] or [value; {length}]" if length else "[a, b, c] or [value; N]"
+            self.diags.error(f"array '{name}' must be initialised with a literal: {shape}", init.span)
+
+    def _require_literal(self, e: A.Expr) -> None:
+        if not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit):
+            self.diags.error("a global must be initialised with literals", e.span)
 
     def _function(self, fn: A.Function) -> None:
         self.function = fn
+        if isinstance(fn.ret, ArrayType):
+            self.diags.error("functions can't return arrays; pass one in and fill it instead", fn.span)
         self._push()
         for p in fn.params:
-            self._check_storable(p.ty, p.span)
+            self._check_storable(p.ty, p.span, param=True)
             p.sym = self._declare(A.Symbol(p.name, A.SymbolKind.PARAM, p.ty, p.span))
         self._block(fn.body, new_scope=False)
         self._pop()
@@ -160,9 +235,12 @@ class Checker:
             case A.Block():
                 self._block(stmt)
             case A.Let():
-                self._expr(stmt.init)
                 self._check_storable(stmt.declared, stmt.span)
-                stmt.init = self._coerce(stmt.init, stmt.declared, f"variable '{stmt.name}'")
+                if isinstance(stmt.declared, ArrayType):
+                    self._array_init(stmt.init, stmt.declared, stmt.name, is_global=False)
+                else:
+                    self._expr(stmt.init)
+                    stmt.init = self._coerce(stmt.init, stmt.declared, f"variable '{stmt.name}'")
                 stmt.sym = self._declare(A.Symbol(stmt.name, A.SymbolKind.LOCAL, stmt.declared, stmt.span))
             case A.Assign():
                 self._assign(stmt)
@@ -211,17 +289,18 @@ class Checker:
         return cond
 
     def _assign(self, stmt: A.Assign) -> None:
-        target = self._variable(stmt.target)
+        target = self._place(stmt.target)
         value_ty = self._expr(stmt.value)
         if target is Type.ERROR or value_ty is Type.ERROR:
             return
+        name = stmt.target.name if isinstance(stmt.target, A.Name) else stmt.target.array.name
         if stmt.op == "=":
-            stmt.value = self._coerce(stmt.value, target, f"'{stmt.target.name}'")
+            stmt.value = self._coerce(stmt.value, target, f"'{name}'")
             return
         if not (target.is_numeric and value_ty.is_numeric):
             self.diags.error(f"'{stmt.op}' needs numbers, found {target} and {value_ty}", stmt.span)
             return
-        stmt.value = self._coerce(stmt.value, target, f"'{stmt.target.name}'")
+        stmt.value = self._coerce(stmt.value, target, f"'{name}'")
 
     def _return(self, stmt: A.Return) -> None:
         assert self.function is not None
@@ -239,17 +318,46 @@ class Checker:
 
     # ---- expressions ----
 
-    def _coerce(self, expr: A.Expr, target: Type, what: str) -> A.Expr:
-        if expr.ty is target or expr.ty is Type.ERROR or target is Type.ERROR:
+    def _coerce(self, expr: A.Expr, target: Ty, what: str) -> A.Expr:
+        if expr.ty == target or Type.ERROR in (expr.ty, target):
             return expr
         if implicitly_converts(expr.ty, target):
+            if not isinstance(target, Type):
+                return expr  # an [T; N] passed as [T]: by reference, nothing to convert
             cast = A.Cast(expr.span, target, expr, implicit=True)
             cast.ty = target
             return cast
         self.diags.error(f"{what} expects {target}, found {expr.ty}", expr.span)
         return expr
 
-    def _variable(self, name: A.Name) -> Type:
+    def _place(self, place: A.Place) -> Ty:
+        """The type of something that can be assigned to: a variable or an array element."""
+        if isinstance(place, A.Index):
+            place.ty = self._index(place)
+            return place.ty
+        ty = self._variable(place)
+        if isinstance(ty, ArrayType):
+            self.diags.error(f"'{place.name}' is an array; assign to its elements, e.g. {place.name}[0]", place.span)
+            return Type.ERROR
+        return ty
+
+    def _index(self, e: A.Index) -> Ty:
+        arr = self._variable(e.array)
+        idx = self._expr(e.index)
+        if arr is Type.ERROR:
+            return Type.ERROR
+        if not isinstance(arr, ArrayType):
+            self.diags.error(f"'{e.array.name}' is a {arr}, not an array", e.span)
+            return Type.ERROR
+        if idx not in (Type.INT, Type.ERROR):
+            self.diags.error(f"an array index must be int, found {idx}", e.index.span)
+        elif isinstance(e.index, A.IntLit) and arr.length is not None and not 0 <= e.index.value < arr.length:
+            self.diags.error(
+                f"index {e.index.value} is out of bounds for an array of length {arr.length}", e.index.span
+            )
+        return arr.element
+
+    def _variable(self, name: A.Name) -> Ty:
         sym = self._lookup(name.name)
         if sym is None:
             self.diags.error(f"undefined variable '{name.name}'", name.span)
@@ -261,11 +369,11 @@ class Checker:
         name.ty = sym.ty
         return sym.ty
 
-    def _expr(self, e: A.Expr) -> Type:
+    def _expr(self, e: A.Expr) -> Ty:
         e.ty = self._infer(e)
         return e.ty
 
-    def _infer(self, e: A.Expr) -> Type:
+    def _infer(self, e: A.Expr) -> Ty:
         match e:
             case A.IntLit():
                 if not INT_MIN <= e.value <= INT_MAX:
@@ -289,14 +397,19 @@ class Checker:
             case A.Cast():
                 return self._cast(e)
             case A.IncDec():
-                ty = self._variable(e.target)
+                ty = self._place(e.target)
                 if ty not in (Type.INT, Type.FLOAT, Type.ERROR):
                     self.diags.error(f"'{e.op}' needs an int or float variable, found {ty}", e.span)
                     return Type.ERROR
                 return ty
+            case A.Index():
+                return self._index(e)
+            case A.ArrayLit() | A.ArrayRepeat():
+                self.diags.error("an array literal can only initialise an array variable", e.span)
+                return Type.ERROR
         raise AssertionError(f"unhandled expression {type(e).__name__}")
 
-    def _unary(self, e: A.Unary) -> Type:
+    def _unary(self, e: A.Unary) -> Ty:
         ty = self._expr(e.operand)
         if ty is Type.ERROR:
             return ty
@@ -308,7 +421,7 @@ class Checker:
         self.diags.error(f"unary '{e.op}' needs {wanted}, found {ty}", e.span)
         return Type.ERROR
 
-    def _binary(self, e: A.Binary) -> Type:
+    def _binary(self, e: A.Binary) -> Ty:
         lt, rt = self._expr(e.left), self._expr(e.right)
         if Type.ERROR in (lt, rt):
             return Type.ERROR
@@ -329,7 +442,7 @@ class Checker:
         self.diags.error(f"can't apply '{op}' to {lt} and {rt}{hint}", e.span)
         return Type.ERROR
 
-    def _cast(self, e: A.Cast) -> Type:
+    def _cast(self, e: A.Cast) -> Ty:
         ty = self._expr(e.operand)
         if ty is Type.ERROR:
             return Type.ERROR
@@ -339,7 +452,7 @@ class Checker:
             return Type.ERROR
         return e.target
 
-    def _call(self, e: A.Call) -> Type:
+    def _call(self, e: A.Call) -> Ty:
         sym = self._lookup(e.callee)
         for arg in e.args:
             self._expr(arg)
@@ -350,6 +463,13 @@ class Checker:
             e.sym = sym
             self._printf(e)
             return sym.ty
+        if sym.kind is A.SymbolKind.BUILTIN and sym.name == "len":
+            e.sym = sym
+            if len(e.args) != 1:
+                self.diags.error(f"len takes one argument, an array; {len(e.args)} given", e.span)
+            elif e.args[0].ty is not Type.ERROR and not isinstance(e.args[0].ty, ArrayType):
+                self.diags.error(f"len needs an array, found {e.args[0].ty}", e.args[0].span)
+            return Type.INT
         if sym.kind not in (A.SymbolKind.FUNCTION, A.SymbolKind.BUILTIN):
             self.diags.error(f"'{e.callee}' is a variable, not a function", e.span)
             return Type.ERROR
@@ -396,6 +516,15 @@ class Checker:
         for (spec, allowed), arg in zip(expected, args, strict=True):
             if arg.ty is not Type.ERROR and arg.ty not in allowed:
                 self.diags.error(f"{spec!r} expects {allowed[0]}, found {arg.ty}", arg.span)
+
+
+def _is_zero_literal(e: A.Expr) -> bool:
+    """A literal whose bit pattern is all zero (so a global can be zero-initialised)."""
+    if isinstance(e, A.IntLit):
+        return e.value == 0
+    if isinstance(e, A.BoolLit):
+        return not e.value
+    return isinstance(e, A.FloatLit) and e.value == 0.0 and math.copysign(1.0, e.value) > 0
 
 
 def always_returns(stmt: A.Stmt) -> bool:

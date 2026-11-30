@@ -48,6 +48,8 @@ class T(Enum):
     RPAREN = auto()
     LBRACE = auto()
     RBRACE = auto()
+    LBRACKET = auto()
+    RBRACKET = auto()
 
     LET = auto()
     FN = auto()
@@ -113,6 +115,8 @@ OPERATORS: list[tuple[str, T]] = sorted(
         (")", T.RPAREN),
         ("{", T.LBRACE),
         ("}", T.RBRACE),
+        ("[", T.LBRACKET),
+        ("]", T.RBRACKET),
     ],
     key=lambda op: -len(op[0]),
 )

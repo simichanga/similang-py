@@ -187,9 +187,9 @@ def _same(got: str, want: str) -> bool:
 
 @pytest.mark.parametrize("opt", [0, 2])
 @pytest.mark.parametrize("seed", range(6))
-def test_random_expressions(seed: int, opt: int, run: RunFn) -> None:
+def test_random_expressions(seed: int, opt: int, run_isolated: RunFn) -> None:
     source, expected = build_program(seed, count=400)
-    code, out = run(source, opt=opt)
+    code, out = run_isolated(source, opt=opt)
     assert code == 0
     got = out.splitlines()
     assert len(got) == len(expected)

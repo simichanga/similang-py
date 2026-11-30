@@ -12,7 +12,7 @@ from typing import NoReturn
 from similang import ast as A
 from similang.diagnostics import Diagnostics, Span
 from similang.tokens import T, Token
-from similang.types import Type
+from similang.types import ArrayType, Ty, Type
 
 # binding power of each infix operator; higher binds tighter
 INFIX: dict[T, int] = {
@@ -122,7 +122,17 @@ class Parser:
                 self._sync_item()
         return A.Program(items)
 
-    def _type(self) -> Type:
+    def _type(self) -> Ty:
+        """int | float | bool | str | void | [T; N] | [T] (parameters only)."""
+        if self._accept(T.LBRACKET):
+            elem_tok = self._expect(T.TYPE, "an element type")
+            length = None
+            if self._accept(T.SEMICOLON):
+                size = self._expect(T.INT, "the array length")
+                assert isinstance(size.value, int)
+                length = size.value
+            self._expect(T.RBRACKET, "']'")
+            return ArrayType(Type.from_name(elem_tok.text), length)
         tok = self._expect(T.TYPE, "a type")
         return Type.from_name(tok.text)
 
@@ -203,8 +213,8 @@ class Parser:
         expr = self._expression()
         if self.tok.kind in ASSIGN_OPS:
             op_tok = self._advance()
-            if not isinstance(expr, A.Name):
-                self._fail("left side of an assignment must be a variable", expr.span)
+            if not isinstance(expr, (A.Name, A.Index)):
+                self._fail("left side of an assignment must be a variable or an array element", expr.span)
             return A.Assign(expr.span, expr, ASSIGN_OPS[op_tok.kind], self._expression())
         return A.ExprStmt(expr.span, expr)
 
@@ -259,10 +269,17 @@ class Parser:
         return self._postfix(self._primary())
 
     def _postfix(self, expr: A.Expr) -> A.Expr:
-        while self._at(T.PLUS_PLUS, T.MINUS_MINUS):
+        while self._at(T.PLUS_PLUS, T.MINUS_MINUS, T.LBRACKET):
             op = self._advance()
-            if not isinstance(expr, A.Name):
-                self._fail(f"'{op.text}' needs a variable", op.span)
+            if op.kind is T.LBRACKET:
+                if not isinstance(expr, A.Name):
+                    self._fail("only array variables can be indexed", op.span)
+                index = self._expression()
+                self._expect(T.RBRACKET, "']'")
+                expr = A.Index(op.span, expr, index)
+                continue
+            if not isinstance(expr, (A.Name, A.Index)):
+                self._fail(f"'{op.text}' needs a variable or an array element", op.span)
             expr = A.IncDec(expr.span, op.text, expr)
         return expr
 
@@ -294,9 +311,27 @@ class Parser:
                 expr = self._expression()
                 self._expect(T.RPAREN, "')'")
                 return expr
+            case T.LBRACKET:
+                return self._array_literal(tok)
         if tok.kind is not T.EOF:
             self.pos -= 1  # leave the bad token for error recovery to skip
         self._fail(f"expected an expression, found {tok.describe()}", tok.span)
+
+    def _array_literal(self, start: Token) -> A.Expr:
+        """[a, b, c] or [value; count]; the opening bracket is consumed."""
+        if self._accept(T.RBRACKET):
+            self._fail("an array literal needs at least one element", start.span)
+        first = self._expression()
+        if self._accept(T.SEMICOLON):
+            count = self._expect(T.INT, "the repeat count")
+            assert isinstance(count.value, int)
+            self._expect(T.RBRACKET, "']'")
+            return A.ArrayRepeat(start.span, first, count.value)
+        elements = [first]
+        while self._accept(T.COMMA):
+            elements.append(self._expression())
+        self._expect(T.RBRACKET, "']'")
+        return A.ArrayLit(start.span, elements)
 
     def _arguments(self) -> list[A.Expr]:
         args: list[A.Expr] = []

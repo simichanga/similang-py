@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 
 from similang.diagnostics import NO_SPAN, Span
-from similang.types import Type
+from similang.types import Ty, Type
 
 
 class SymbolKind(Enum):
@@ -27,9 +27,9 @@ class SymbolKind(Enum):
 class Symbol:
     name: str
     kind: SymbolKind
-    ty: Type
+    ty: Ty
     span: Span
-    params: list[Type] = field(default_factory=list)
+    params: list[Ty] = field(default_factory=list)
 
     @property
     def is_variable(self) -> bool:
@@ -42,7 +42,7 @@ class Symbol:
 @dataclass(eq=False)
 class Expr:
     span: Span
-    ty: Type = field(default=Type.ERROR, init=False, kw_only=True)
+    ty: Ty = field(default=Type.ERROR, init=False, kw_only=True)
 
 
 @dataclass(eq=False)
@@ -99,11 +99,37 @@ class Cast(Expr):
 
 
 @dataclass(eq=False)
+class Index(Expr):
+    """a[i]; bounds-checked at run time."""
+
+    array: Name
+    index: Expr
+
+
+@dataclass(eq=False)
+class ArrayLit(Expr):
+    """[a, b, c]: only as the initialiser of an array variable."""
+
+    elements: list[Expr]
+
+
+@dataclass(eq=False)
+class ArrayRepeat(Expr):
+    """[value; count]: only as the initialiser of an array variable."""
+
+    value: Expr
+    count: int
+
+
+Place = Name | Index  # what can be assigned to
+
+
+@dataclass(eq=False)
 class IncDec(Expr):
     """x++ / x--: yields the old value, like C."""
 
     op: str
-    target: Name
+    target: Place
 
 
 # ---- statements ----
@@ -122,14 +148,14 @@ class Block(Stmt):
 @dataclass(eq=False)
 class Let(Stmt):
     name: str
-    declared: Type
+    declared: Ty
     init: Expr
     sym: Symbol | None = field(default=None, kw_only=True)
 
 
 @dataclass(eq=False)
 class Assign(Stmt):
-    target: Name
+    target: Place
     op: str  # "=", "+=", "-=", "*=", "/=", "%="
     value: Expr
 
@@ -181,7 +207,7 @@ class Return(Stmt):
 @dataclass(eq=False)
 class Param:
     name: str
-    ty: Type
+    ty: Ty
     span: Span
     sym: Symbol | None = field(default=None, kw_only=True)
 
@@ -190,7 +216,7 @@ class Param:
 class Function:
     name: str
     params: list[Param]
-    ret: Type
+    ret: Ty
     body: Block
     span: Span
     sym: Symbol | None = field(default=None, kw_only=True)

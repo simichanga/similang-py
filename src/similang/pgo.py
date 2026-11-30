@@ -52,6 +52,7 @@ class Pipeline:
     slp_vectorization: bool = False
     loop_interleaving: bool = True
     profile_policy: bool = True  # apply the attribute policy above when a profile is given
+    use_profile: bool = True  # False ignores the profile entirely (plain -O2 can win)
 
     def with_(self, **changes: object) -> Pipeline:
         return replace(self, **changes)  # type: ignore[arg-type]

@@ -11,6 +11,12 @@ takes the program's integer arguments, runs main and flushes stdio; the JIT
 calls it directly. Native builds also get a C `main` that parses argv into
 integers and calls `similang.start`.
 
+Arrays: a local is an alloca of [N x T] in the entry block, a global is a
+module-level [N x T]. Either way the code sees an ArrayStorage, a pointer to
+the first element plus the length, which is also how an array parameter
+arrives (two LLVM arguments, `base` and `length`). Every index is checked
+against the length with one unsigned compare, so negative indices fail too.
+
 Profile-guided builds: with a ProbeMap, every probe gets a counter in
 `similang.counters`; with an applied profile, branches get `!prof` weights
 and functions/calls get the attributes pgo.decide() picked.
@@ -18,6 +24,7 @@ and functions/calls get the attributes pgo.decide() picked.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from llvmlite import ir
@@ -25,7 +32,7 @@ from llvmlite import ir
 from similang import ast as A
 from similang.pgo import Decisions
 from similang.profile import AppliedProfile, BranchNode, ProbeMap
-from similang.types import INT_MAX, INT_MIN, Type
+from similang.types import INT_MAX, INT_MIN, ArrayType, Ty, Type
 
 I1 = ir.IntType(1)
 I8 = ir.IntType(8)
@@ -57,6 +64,12 @@ SUMMARY_CUTOFFS = [10000, 100000, 200000, 300000, 400000, 500000, 600000, 700000
 
 
 @dataclass
+class ArrayStorage:
+    base: ir.Value  # pointer to element 0
+    length: ir.Value  # i32
+
+
+@dataclass
 class Options:
     native_entry: bool = False  # emit a C main(argc, argv)
     probes: ProbeMap | None = None  # instrument for profiling
@@ -70,7 +83,7 @@ class CodeGen:
         self.module.triple = triple
         self.module.data_layout = data_layout
         self.opts = options or Options()
-        self.values: dict[A.Symbol, ir.Value] = {}  # variable -> its storage
+        self.values: dict[A.Symbol, ir.Value | ArrayStorage] = {}  # variable -> its storage
         self.functions: dict[A.Symbol, ir.Function] = {}
         self.strings: dict[str, ir.Constant] = {}
         self.loops: list[tuple[ir.Block, ir.Block]] = []  # (break target, continue target)
@@ -102,11 +115,17 @@ class CodeGen:
 
         for let in program.globals:
             assert let.sym is not None
-            self.values[let.sym] = self._internal_global(let.name, LLVM_TYPES[let.declared], self._constant(let.init))
+            if isinstance(let.declared, ArrayType):
+                self.values[let.sym] = self._global_array(let)
+            else:
+                self.values[let.sym] = self._internal_global(
+                    let.name, LLVM_TYPES[let.declared], self._constant(let.init)
+                )
 
         for fn in program.functions:
             assert fn.sym is not None
-            fnty = ir.FunctionType(LLVM_TYPES[fn.ret], [LLVM_TYPES[p.ty] for p in fn.params])
+            assert isinstance(fn.ret, Type)
+            fnty = ir.FunctionType(LLVM_TYPES[fn.ret], [t for p in fn.params for t in self._param_types(p.ty)])
             func = ir.Function(self.module, fnty, name=MAIN_FUNCTION if fn.name == "main" else fn.name)
             func.linkage = "internal"
             for attr in sorted(self.opts.decisions.function_attrs.get(fn.name, ())):
@@ -122,9 +141,33 @@ class CodeGen:
             self._native_main()
         return self.module
 
+    @staticmethod
+    def _param_types(ty: Ty) -> list[ir.Type]:
+        if isinstance(ty, ArrayType):
+            return [ir.PointerType(LLVM_TYPES[ty.element]), I32]  # base pointer, length
+        return [LLVM_TYPES[ty]]
+
+    def _global_array(self, let: A.Let) -> ArrayStorage:
+        decl = let.declared
+        assert isinstance(decl, ArrayType) and decl.length is not None
+        arr_ty = ir.ArrayType(LLVM_TYPES[decl.element], decl.length)
+        gv = ir.GlobalVariable(self.module, arr_ty, name=let.name)
+        gv.linkage = "internal"
+        init = let.init
+        if isinstance(init, A.ArrayLit):
+            gv.initializer = ir.Constant(arr_ty, [self._constant(el) for el in init.elements])
+        else:
+            assert isinstance(init, A.ArrayRepeat)
+            value = self._constant(init.value)
+            zero = value.constant == 0 and not (decl.element is Type.FLOAT and math.copysign(1.0, value.constant) < 0)
+            gv.initializer = ir.Constant(arr_ty, None) if zero else ir.Constant(arr_ty, [value] * decl.length)
+        zero_idx = ir.Constant(I32, 0)
+        return ArrayStorage(gv.gep([zero_idx, zero_idx]), ir.Constant(I32, decl.length))
+
     def _constant(self, e: A.Expr) -> ir.Constant:
         match e:
             case A.IntLit() | A.BoolLit():
+                assert isinstance(e.ty, Type)
                 return ir.Constant(LLVM_TYPES[e.ty], int(e.value))
             case A.FloatLit():
                 return ir.Constant(F64, e.value)
@@ -348,6 +391,11 @@ class CodeGen:
 
     # ---- functions and statements ----
 
+    def _slot(self, sym: A.Symbol) -> ir.Value:
+        storage = self.values[sym]
+        assert not isinstance(storage, ArrayStorage)
+        return storage
+
     def _alloca(self, ty: Type, name: str) -> ir.AllocaInstr:
         assert self._allocas is not None
         return self._allocas.alloca(LLVM_TYPES[ty], name=name)
@@ -363,8 +411,15 @@ class CodeGen:
         self._builder = ir.IRBuilder(body)
         if self.opts.probes is not None:
             self._count(self.opts.probes.functions[fn.name].entry)
-        for param, arg in zip(fn.params, func.args, strict=True):
+        args = iter(func.args)
+        for param in fn.params:
             assert param.sym is not None
+            if isinstance(param.ty, ArrayType):
+                base, length = next(args), next(args)
+                base.name, length.name = param.name, f"{param.name}.len"
+                self.values[param.sym] = ArrayStorage(base, length)
+                continue
+            arg = next(args)
             arg.name = param.name
             slot = self._alloca(param.ty, f"{param.name}.addr")
             self.b.store(arg, slot)
@@ -393,9 +448,12 @@ class CodeGen:
                 self._block(stmt)
             case A.Let():
                 assert stmt.sym is not None
-                slot = self._alloca(stmt.declared, stmt.name)
-                self.b.store(self._expr(stmt.init), slot)
-                self.values[stmt.sym] = slot
+                if isinstance(stmt.declared, ArrayType):
+                    self.values[stmt.sym] = self._local_array(stmt, stmt.declared)
+                else:
+                    slot = self._alloca(stmt.declared, stmt.name)
+                    self.b.store(self._expr(stmt.init), slot)
+                    self.values[stmt.sym] = slot
             case A.Assign():
                 self._assign(stmt)
             case A.ExprStmt():
@@ -419,6 +477,63 @@ class CodeGen:
                     self.b.ret(self._expr(stmt.value))
             case _:
                 raise AssertionError(f"unhandled statement {type(stmt).__name__}")
+
+    def _local_array(self, stmt: A.Let, decl: ArrayType) -> ArrayStorage:
+        assert self._allocas is not None and decl.length is not None
+        slot = self._allocas.alloca(ir.ArrayType(LLVM_TYPES[decl.element], decl.length), name=stmt.name)
+        zero = ir.Constant(I32, 0)
+        base = self.b.gep(slot, [zero, zero], inbounds=True)
+        length = ir.Constant(I32, decl.length)
+        init = stmt.init
+        if isinstance(init, A.ArrayLit):
+            for i, el in enumerate(init.elements):
+                value = self._expr(el)
+                self.b.store(value, self.b.gep(base, [ir.Constant(I32, i)], inbounds=True))
+        else:
+            assert isinstance(init, A.ArrayRepeat)
+            self._fill(base, length, self._expr(init.value))
+        return ArrayStorage(base, length)
+
+    def _fill(self, base: ir.Value, length: ir.Value, value: ir.Value) -> None:
+        """Store `value` into every element; LLVM turns the loop into a memset when it can."""
+        i = self._alloca(Type.INT, "fill.i")
+        self.b.store(ir.Constant(I32, 0), i)
+        cond_bb = self.b.append_basic_block("fill.cond")
+        body_bb = self.b.append_basic_block("fill.body")
+        end_bb = self.b.append_basic_block("fill.end")
+        self.b.branch(cond_bb)
+        self.b.position_at_end(cond_bb)
+        idx = self.b.load(i)
+        self.b.cbranch(self.b.icmp_signed("<", idx, length), body_bb, end_bb)
+        self.b.position_at_end(body_bb)
+        self.b.store(value, self.b.gep(base, [idx], inbounds=True))
+        self.b.store(self.b.add(idx, ir.Constant(I32, 1)), i)
+        self.b.branch(cond_bb)
+        self.b.position_at_end(end_bb)
+
+    def _element_ptr(self, ix: A.Index) -> ir.Value:
+        """Address of a[i], after checking i against the length."""
+        assert ix.array.sym is not None
+        storage = self.values[ix.array.sym]
+        assert isinstance(storage, ArrayStorage)
+        index = self._expr(ix.index)
+        b = self.b
+        bad_bb = b.append_basic_block("index.bad")
+        ok_bb = b.append_basic_block("index.ok")
+        # one unsigned compare also rejects negative indices
+        self._cold_branch(b, b.icmp_unsigned(">=", index, storage.length), bad_bb, ok_bb)
+        b.position_at_end(bad_bb)
+        fmt = "runtime error: index %d is out of bounds for an array of length %d on line %d\n"
+        b.call(self._error("index", fmt, 3), [index, storage.length, ir.Constant(I32, ix.span.line)])
+        b.unreachable()
+        b.position_at_end(ok_bb)
+        return b.gep(storage.base, [index], inbounds=True)
+
+    def _place_ptr(self, place: A.Place) -> ir.Value:
+        if isinstance(place, A.Index):
+            return self._element_ptr(place)
+        assert place.sym is not None
+        return self._slot(place.sym)
 
     def _if(self, stmt: A.If) -> None:
         then_bb = self.b.append_basic_block("if.then")
@@ -469,12 +584,13 @@ class CodeGen:
         self.b.position_at_end(end_bb)
 
     def _assign(self, stmt: A.Assign) -> None:
-        assert stmt.target.sym is not None
-        slot = self.values[stmt.target.sym]
+        ty = stmt.target.ty
+        assert isinstance(ty, Type)
+        slot = self._place_ptr(stmt.target)  # the element is located (and checked) first
         value = self._expr(stmt.value)
         if stmt.op != "=":
             current = self.b.load(slot)
-            value = self._arith(stmt.op[0], stmt.target.ty, current, value, stmt.span.line)
+            value = self._arith(stmt.op[0], ty, current, value, stmt.span.line)
         self.b.store(value, slot)
 
     # ---- expressions ----
@@ -487,7 +603,9 @@ class CodeGen:
                 return self._string(e.value)
             case A.Name():
                 assert e.sym is not None
-                return self.b.load(self.values[e.sym], name=e.name)
+                return self.b.load(self._slot(e.sym), name=e.name)
+            case A.Index():
+                return self.b.load(self._element_ptr(e))
             case A.Unary():
                 v = self._expr(e.operand)
                 if e.op == "!":
@@ -498,14 +616,16 @@ class CodeGen:
             case A.Call():
                 return self._call(e)
             case A.Cast():
+                assert isinstance(e.operand.ty, Type)
                 return self._cast(self._expr(e.operand), e.operand.ty, e.target)
             case A.IncDec():
-                assert e.target.sym is not None
-                slot = self.values[e.target.sym]
+                ty = e.ty
+                assert isinstance(ty, Type)
+                slot = self._place_ptr(e.target)
                 old = self.b.load(slot)
-                one = ir.Constant(LLVM_TYPES[e.ty], 1 if e.ty is Type.INT else 1.0)
+                one = ir.Constant(LLVM_TYPES[ty], 1 if ty is Type.INT else 1.0)
                 op = "+" if e.op == "++" else "-"
-                self.b.store(self._arith(op, e.ty, old, one, e.span.line), slot)
+                self.b.store(self._arith(op, ty, old, one, e.span.line), slot)
                 return old
         raise AssertionError(f"unhandled expression {type(e).__name__}")
 
@@ -523,6 +643,7 @@ class CodeGen:
             if operand_ty is Type.BOOL:
                 return self.b.icmp_unsigned(e.op, lhs, rhs)
             return self.b.icmp_signed(e.op, lhs, rhs)
+        assert isinstance(e.ty, Type)
         return self._arith(e.op, e.ty, lhs, rhs, e.span.line)
 
     def _arith(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
@@ -594,7 +715,22 @@ class CodeGen:
 
     def _call(self, e: A.Call) -> ir.Value:
         assert e.sym is not None
-        args = [self._expr(a) for a in e.args]
+        if e.callee == "len" and e.sym.kind is A.SymbolKind.BUILTIN:
+            name = e.args[0]
+            assert isinstance(name, A.Name) and name.sym is not None
+            storage = self.values[name.sym]
+            assert isinstance(storage, ArrayStorage)
+            return storage.length
+        args: list[ir.Value] = []
+        for a in e.args:
+            if isinstance(a.ty, ArrayType):
+                # by reference: the callee gets the base pointer and the length
+                assert isinstance(a, A.Name) and a.sym is not None
+                storage = self.values[a.sym]
+                assert isinstance(storage, ArrayStorage)
+                args += [storage.base, storage.length]
+            else:
+                args.append(self._expr(a))
         if e.sym.kind is A.SymbolKind.BUILTIN:
             return self._builtin(e, args)
         if self.opts.probes is not None:

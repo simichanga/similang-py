@@ -89,7 +89,7 @@ def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> B
     build = Build(module=None, options=opts)
 
     applied = None
-    if opts.profile is not None:
+    if opts.profile is not None and (opts.pipeline is None or opts.pipeline.use_profile):
         applied = AppliedProfile.match(opts.profile, comp.program, comp.source)
         build.warnings.extend(applied.warnings)
     use_policy = opts.pipeline is None or opts.pipeline.profile_policy

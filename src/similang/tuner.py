@@ -39,6 +39,7 @@ SEARCH_SPACE: list[tuple[str, list[object]]] = [
     ("slp_vectorization", [False, True]),
     ("loop_interleaving", [True, False]),
     ("profile_policy", [True, False]),
+    ("use_profile", [True, False]),
 ]
 MARGIN = 0.02  # a change must win by 2% to be kept
 SHORT_RUN_NS = 2_000_000
@@ -104,25 +105,22 @@ def tune(
     runs: int = 5,
     log: Callable[[str], None] = lambda _: None,
 ) -> TuneResult:
-    cache: dict[tuple[Pipeline, bool], Trial] = {}
+    cache: dict[Pipeline, Trial] = {}
 
-    def measure(pipeline: Pipeline, with_profile: bool = True) -> Trial:
-        # the profile also supplies branch weights, so "no profile" and
-        # "profile without the attribute policy" are different builds
-        with_profile = with_profile and profile is not None
-        key = (pipeline, with_profile)
-        if key in cache:
-            return cache[key]
-        opts = BuildOptions(objective=objective, profile=profile if with_profile else None, pipeline=pipeline)
+    def measure(pipeline: Pipeline) -> Trial:
+        if pipeline in cache:
+            return cache[pipeline]
+        opts = BuildOptions(objective=objective, profile=profile, pipeline=pipeline)
         module = compile_to_llvm(comp, opts).module
         size = text_size(emit_object(module, pipeline.speed_level))
         result = run_in_child(module, "time", args, pipeline.speed_level, reps=runs)
         trial = Trial(pipeline, result.median_ns, size)
-        cache[key] = trial
+        cache[pipeline] = trial
         return trial
 
-    # plain -O2, no profile: what everything is compared against
-    baseline = measure(Pipeline(profile_policy=False), with_profile=False)
+    # plain -O2, profile ignored: what everything is compared against, and a
+    # candidate in its own right, so a profile that hurts is simply not used
+    baseline = measure(Pipeline(profile_policy=False, use_profile=False))
     baseline.score = 1.0
     result = TuneResult(objective, source_hash(comp.source), baseline, baseline)
     if baseline.time_ns < SHORT_RUN_NS and objective is not Objective.SIZE:
@@ -145,9 +143,9 @@ def tune(
             )
         return cand.score < best.score * (1 - MARGIN)
 
-    start = Pipeline(profile_policy=profile is not None or objective is Objective.SIZE)
-    best = measure(start)
-    best.score = score(best)
+    start = measure(Pipeline(profile_policy=profile is not None or objective is Objective.SIZE))
+    start.score = score(start)
+    best = start if better(start, baseline) else baseline
     log(f"start      {_describe(best, objective)}")
     changed = True
     while changed:
@@ -156,7 +154,7 @@ def tune(
             for value in values:
                 if getattr(best.pipeline, knob) == value:
                     continue
-                if knob == "profile_policy" and profile is None and objective is not Objective.SIZE:
+                if knob in ("profile_policy", "use_profile") and profile is None and objective is not Objective.SIZE:
                     continue
                 cand = measure(best.pipeline.with_(**{knob: value}))
                 cand.score = score(cand)

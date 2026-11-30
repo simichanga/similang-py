@@ -1,0 +1,88 @@
+// exit: 15
+let sieve: [bool; 50] = [true; 50];
+let hits: [int; 4] = [0; 4];
+let weights: [float; 3] = [0.5, 1, 2.25];
+
+fn fill_sieve() {
+    sieve[0] = false;
+    sieve[1] = false;
+    for (let i: int = 2; i * i < len(sieve); i++) {
+        if sieve[i] {
+            for (let j: int = i * i; j < len(sieve); j += i) {
+                sieve[j] = false;
+            }
+        }
+    }
+}
+
+fn sum(values: [int]) -> int {
+    let total: int = 0;
+    for (let i: int = 0; i < len(values); i++) {
+        total += values[i];
+    }
+    return total;
+}
+
+// insertion sort in place: arrays are passed by reference
+fn sort(values: [int]) {
+    for (let i: int = 1; i < len(values); i++) {
+        let key: int = values[i];
+        let j: int = i - 1;
+        while j >= 0 && values[j] > key {
+            values[j + 1] = values[j];
+            j--;
+        }
+        values[j + 1] = key;
+    }
+}
+
+fn dot(a: [float], b: [float]) -> float {
+    let acc: float = 0;
+    for (let i: int = 0; i < len(a) && i < len(b); i++) {
+        acc += a[i] * b[i];
+    }
+    return acc;
+}
+
+fn main() -> int {
+    fill_sieve();
+    let primes: int = 0;
+    for (let i: int = 0; i < len(sieve); i++) {
+        if sieve[i] {
+            primes++;
+            printf("%d ", i);
+        }
+    }
+    printf("\n%d primes below %d\n", primes, len(sieve));
+
+    let data: [int; 8] = [31, -4, 15, 9, 26, 5, 35, -4];
+    printf("sum %d\n", sum(data));
+    sort(data);
+    for (let i: int = 0; i < len(data); i++) {
+        printf("%d ", data[i]);
+    }
+    printf("\n");
+
+    let zeros: [int; 5] = [0; 5];
+    zeros[2] += 7;
+    zeros[2] *= 3;
+    zeros[4]++;
+    let old: int = zeros[2]--;
+    printf("%d %d %d %d\n", zeros[2], zeros[4], old, sum(zeros));
+
+    let scale: [float; 3] = [2, 2, 2];
+    printf("%g\n", dot(weights, scale));
+
+    // an array declared inside a loop is fresh on every iteration
+    for (let round: int = 0; round < 3; round++) {
+        let counts: [int; 2] = [0; 2];
+        counts[round % 2] += round + 1;
+        hits[round] = counts[0] * 10 + counts[1];
+    }
+    printf("%d %d %d %d\n", hits[0], hits[1], hits[2], hits[3]);
+
+    let flags: [bool; 3] = [true, false, 1 < 2];
+    flags[1] = !flags[0];
+    printf("%d%d%d\n", flags[0], flags[1], flags[2]);
+    return primes;
+}

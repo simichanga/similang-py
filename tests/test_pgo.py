@@ -223,11 +223,11 @@ def test_profile_guided_builds_keep_output(path: Path, objective: Objective, run
 
 
 @pytest.mark.parametrize("seed", [0, 1])
-def test_random_expressions_under_pgo(seed: int, run: RunFn) -> None:
+def test_random_expressions_under_pgo(seed: int, run_isolated: RunFn) -> None:
     source, _ = build_program(seed, count=200)
     prof = record(source)
-    _, plain = run(source, opt=0)
-    _, guided = run(source, opt=3, profile=prof, objective=Objective.SPEED)
+    _, plain = run_isolated(source, opt=0)
+    _, guided = run_isolated(source, opt=3, profile=prof, objective=Objective.SPEED)
     assert guided == plain
 
 
