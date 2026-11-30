@@ -324,6 +324,42 @@ The mechanism works and is tested (exact counters, stale-profile handling,
 policy decisions, byte-identical output under every objective); the benefit is
 unproven.
 
+### Measuring it honestly
+
+The numbers above came from a sequential, unpaired timing method, and that turned
+out to be too noisy to tune with. Working out why produced a better method, and
+a few findings worth keeping:
+
+- **Noise.** Timing build A, then build B, then comparing swings by 5% or more.
+  Timing them in interleaved pairs, pinned to one CPU, is far steadier, and timing
+  a build against itself gives the noise floor to compare any difference with
+  (`similang.measure.compare_times`, `bench/confirm.py`).
+- **The machine has two speeds.** In the Docker-on-WSL2 setup used here a process
+  runs at one of two speeds, about 15% apart, at random (it isn't address-space
+  randomisation; turning that off changed nothing). A median, or a median of pair
+  ratios, lands in either mode, so one `fib` comparison said "15% faster" and the
+  next said "no difference". Comparing each build's **best** run is repeatable, so
+  that is what the tools report, with a bootstrap interval and a 1% minimum effect.
+- **Instruction counts are exact but can mislead.** Under valgrind's cachegrind a
+  native executable's instruction count repeats to the digit, which makes a search
+  noise-free. But on `fib`, `-O1` executes 13% fewer instructions than `-O2` and is
+  7% smaller, and its best run time is identical to `-O2`'s (268 ms in each of three
+  independent rounds). A recursive, call-bound program doesn't get faster by
+  executing fewer instructions, so a winner on the count must still be confirmed on
+  the clock.
+- **Nothing beats -O2 yet.** `bench/explore.py` builds about 55 variants of each
+  benchmark (levels, inlining thresholds, loop unrolling and vectorising switches,
+  random extra passes after the pipeline) and counts instructions. For five of six
+  programs none executes fewer instructions than plain `-O2`; the sixth is the
+  `fib` case above. These programs are small, and -O2 is already close to the best
+  LLVM can do on them.
+
+So the optimiser's machinery (profiles, branch weights, a pass-sequence pipeline,
+a tuner, and a way to measure it) works and is tested, but a speedup over -O2 has
+not been demonstrated. What would show one is larger, branchier, call-heavy
+programs, and a search that treats code size and instruction count together as a
+trade-off, which is the one thing here that has measurably moved.
+
 ## Testing
 
 ```

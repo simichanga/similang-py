@@ -133,6 +133,8 @@ def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> B
             run_sequence(module, pb, opts.pipeline.passes)
         else:
             pb.getModulePassManager().run(module, pb)
+            if opts.pipeline is not None and opts.pipeline.then:
+                run_sequence(module, pb, opts.pipeline.then)
         module.verify()
     build.module = module
     return build

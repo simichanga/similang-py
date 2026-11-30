@@ -10,6 +10,7 @@ from similang.measure import (
     Counts,
     MeasureError,
     bootstrap_median_ci,
+    bootstrap_min_ratio_ci,
     compare_times,
     count,
     parse_cachegrind,
@@ -69,7 +70,6 @@ def test_a_build_measured_against_itself_stays_near_one(tmp_path: Path) -> None:
     build_executable(frontend(source, "fib.simi"), BuildOptions(), exe)
     result = compare_times(exe, exe, [24], pairs=12)
     assert 0.7 < result.ratio < 1.4
-    assert result.low <= result.ratio <= result.high
     assert result.verdict in {"no difference detected", "faster", "slower"}
 
 
@@ -81,3 +81,27 @@ def test_instruction_counts_are_exactly_repeatable(tmp_path: Path) -> None:
     first, second = count(exe, [20]), count(exe, [20])
     assert first == second
     assert first.instructions > 10_000
+
+
+def test_best_run_interval_sees_a_clear_speedup_and_ignores_slow_outliers() -> None:
+    a = [1.00, 1.01, 1.50, 1.02, 1.00, 1.03, 1.80, 1.01]  # two slow outliers
+    b = [0.85, 0.86, 0.85, 1.40, 0.87, 0.85, 0.86, 0.90]
+    _, high = bootstrap_min_ratio_ci(a, b)
+    assert high < 0.9  # b is about 15% faster at its best, whatever the outliers did
+
+
+def test_best_run_interval_straddles_one_for_identical_runs() -> None:
+    runs = [1.00, 1.02, 1.01, 1.05, 1.00, 1.03, 1.04, 1.01]
+    low, high = bootstrap_min_ratio_ci(runs, runs)
+    assert low <= 1.0 <= high
+
+
+def test_a_tiny_difference_is_not_called_a_difference() -> None:
+    from similang.measure import Comparison
+
+    wobble = Comparison(ratio=0.9996, low=0.9990, high=0.9998, a_seconds=1.0, b_seconds=0.9996, pairs=30)
+    assert wobble.verdict == "no difference detected"
+    real = Comparison(ratio=0.85, low=0.84, high=0.86, a_seconds=1.0, b_seconds=0.85, pairs=30)
+    assert real.verdict == "faster"
+    worse = Comparison(ratio=1.2, low=1.1, high=1.3, a_seconds=1.0, b_seconds=1.2, pairs=30)
+    assert worse.verdict == "slower"

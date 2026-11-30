@@ -54,6 +54,7 @@ class Pipeline:
     profile_policy: bool = True  # apply the attribute policy above when a profile is given
     use_profile: bool = True  # False ignores the profile entirely (plain -O2 can win)
     passes: tuple[str, ...] | None = None  # an explicit pass sequence, instead of the standard pipeline
+    then: tuple[str, ...] = ()  # extra passes run after the standard pipeline
 
     def with_(self, **changes: object) -> Pipeline:
         return replace(self, **changes)  # type: ignore[arg-type]
@@ -61,6 +62,7 @@ class Pipeline:
     def to_dict(self) -> dict[str, object]:
         data = {k: getattr(self, k) for k in self.__dataclass_fields__}
         data["passes"] = None if self.passes is None else list(self.passes)
+        data["then"] = list(self.then)
         return data
 
     @staticmethod
@@ -73,6 +75,7 @@ class Pipeline:
         passes = fields.get("passes")
         if isinstance(passes, list | tuple):
             fields["passes"] = tuple(str(name) for name in passes)
+        fields["then"] = tuple(str(name) for name in fields.get("then") or ())
         return Pipeline(**fields)  # type: ignore[arg-type]
 
 
