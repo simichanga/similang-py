@@ -1,0 +1,103 @@
+# Design notes and roadmap
+
+This file records where similang is going and why, so the work can be picked
+up in pieces. Everything under "Planned" is **not built yet**; the README only
+describes what ships.
+
+## Principles
+
+- Explicit over clever. Types, return types and conversions are written down.
+  Type inference may come later, as an addition, not a replacement.
+- No undefined behaviour in safe code. Anything that can go wrong at run time
+  is either checked (and reported with a source line) or must be opted into
+  with a name that says so.
+- Compiler messages teach: where it went wrong, why, and how to fix it.
+- C-level control with Rust-level honesty: raw memory is available, and the
+  compiler says plainly when you are using it.
+- No object orientation. Structs and free functions only: no classes, no
+  methods, no virtual dispatch. Inheritance is not planned; composition
+  (a struct holding another struct) covers it.
+
+## Decisions
+
+Made with the project owner (marked "owner") or by the implementer (marked
+"default"), and open to change until the feature ships.
+
+| Area | Decision | Who |
+| --- | --- | --- |
+| Memory model | Raw pointers `*T` with C semantics, plus references `&T` and `&mut T` checked by a simple lexical borrow check in the safety checker. Heap through a standard-library allocator built on `extern` malloc/free. No garbage collector and no destructors in the first version. | owner |
+| Enums | Tagged unions that can carry data, with a `match` expression. Needed for `Option` and `Result` in the standard library. | owner |
+| Integers | `i8 i16 i32 i64 u8 u16 u32 u64`, plus `isize` and `usize` for pointer-sized values and `f32`, `f64` for floats. | owner (family), default (`isize`, `usize`, `f32`, `f64`) |
+| Aliases | `byte` is an alias of `u8`; `bit` is an alias of `bool`. | owner |
+| Booleans in expressions | `and`, `or`, `not` are accepted wherever `&&`, `||`, `!` are. Both spellings stay. | owner (`and`, `or`), default (`not`) |
+| Return types | Always written: `-> T`, including `-> void`. Omitting the arrow is an error with a fix-it. | owner |
+| `int` and `float` | Removed in favour of the sized names, with a "use i32" / "use f64" fix-it. | default |
+| Conversions | No implicit conversion between numeric types; literals adapt to their context. Explicit conversion with `as`. | default |
+| Overflow | A named check in the safety checker, on by default. Wrapping arithmetic is requested explicitly. | default |
+| Output | `print` and `println` with checked placeholders (`{}`, `{:x}`, `{:08.3}` and so on) replace `printf`. | owner |
+| Interop | `extern "C"` declarations for C functions and assembly symbols; scalars and pointers only at first. | owner |
+| Build | Link with system tools, drive the linker directly, cross-compile with `--target`, and emit static and shared libraries. | owner |
+| Platforms | Windows is a first-class target, with a debugger story (see below). | owner |
+
+## Safety checker
+
+A separate pass with named checks: `bounds`, `null`, `overflow`, `uninit`,
+`borrow`. All are on by default. Each can be turned off per function or block
+with an attribute, or for a whole build with a flag, because runtime checks can
+get in the optimiser's way. Turning a check off must actually remove its code
+from the generated IR; each check has a test that proves it.
+
+## Planned phases
+
+Each phase lands green in CI before the next one starts.
+
+1. **Refactor, no language change.** Split semantic analysis and code
+   generation into packages. Put a file id in every source span. Build a
+   diagnostics engine in the style of rustc: error codes, primary and
+   secondary labels, `note:` and `help:` lines, suggested replacements, and
+   snapshot tests of the rendered output.
+2. **Surface syntax.** Mandatory `-> T`, `and`/`or`/`not`, the integer and float
+   families, `as` conversions, `print`/`println`. The Python reference model
+   used by the differential tests grows first: unsigned division and
+   remainder, comparisons, widening and narrowing casts.
+3. **Data and memory.** Structs, enums with `match`, pointers, references and
+   the heap, with the safety checker as its own pass.
+4. **Modules and interop.** `import`, visibility with `pub`, `extern "C"` and
+   inline assembly. Extern signatures are limited to scalars and pointers
+   until struct passing by value is lowered per platform ABI.
+5. **Generics.** Needed so containers can be written in similang. Functions and
+   structs generic over types, monomorphised, with named constraints.
+6. **Standard library written in similang.** Dynamic containers, strings and
+   formatting as ordinary modules over the allocator.
+7. **Platforms and tooling.** Windows, debug information, a debugger workflow,
+   the AOT options above.
+8. **Profile-guided optimisation, properly.** See below.
+
+## Things to verify early
+
+Small experiments, before promising anything:
+
+- Can llvmlite emit debug metadata good enough for gdb and lldb to step through
+  source lines? What would Windows (CodeView) need?
+- Which Python versions have llvmlite wheels on Windows, and do the JIT and the
+  object-plus-link path both work there?
+- Does inline assembly survive llvmlite's binding and the ORC JIT?
+
+## What "similang in similang" means here
+
+Realistic soon: the standard library (containers, strings, formatting,
+allocator wrappers) written in similang as modules. Writing the compiler itself
+in similang would need LLVM bindings through `extern`, so that stays a distant
+goal rather than a promise.
+
+## Profile-guided optimisation: where it stands
+
+It works mechanically (instrumentation, profile files, weights, attributes, a
+tuner). The measurements say it does not yet pay for itself on speed: results
+sit within about plus or minus 5 percent of plain -O2 with no consistent
+direction, and the tuner can pick a configuration that loses on the evaluation
+input because its training runs are short and noisy. The size objective does
+shrink code, at a speed cost. Doing this properly means longer and repeated
+training measurements with variance estimates, hardware counters where
+available, evaluating on separate inputs automatically, and workloads where a
+profile should matter (large, branchy, call-heavy programs).

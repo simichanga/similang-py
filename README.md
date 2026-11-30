@@ -5,7 +5,9 @@
 A small statically typed language with a compiler written in Python. It
 compiles through LLVM (via [llvmlite](https://github.com/numba/llvmlite)),
 so programs either run straight from memory through the JIT or get built
-into native executables.
+into native executables. It has fixed-size arrays, bounds checking, and a
+profile-guided optimiser with an honest set of measurements (see
+[Profile-guided optimisation](#profile-guided-optimisation)).
 
 ```
 fn fib(n: int) -> int {
@@ -31,6 +33,11 @@ fib(5) = 5
 fib(30) = 832040
 ```
 
+Where the language is going (structs, enums, pointers, modules, generics, a
+standard library written in similang, Windows) is in
+[docs/design.md](docs/design.md). That file is a plan; this README only
+describes what ships today.
+
 ## Getting started
 
 Needs Python 3.10 or newer, on Linux or macOS. `build` also needs a C
@@ -39,48 +46,53 @@ compiler (`cc`, `clang` or `gcc`) to link with.
 ```
 pip install -e ".[dev]"
 
-similang run examples/mandelbrot.simi     # JIT-compile and run
-similang build examples/fib.simi -o fib   # native executable
-similang check file.simi                  # type-check only
-similang dump file.simi llvm -O2          # also: tokens, ast
+similang run examples/mandelbrot.simi         # JIT-compile and run
+similang build examples/fib.simi -o fib       # native executable
+similang check file.simi                      # type-check only
+similang dump file.simi llvm -O2              # also: tokens, ast
+similang profile bench/dispatch.simi -- 2000000 3   # record a profile
+similang tune bench/dispatch.simi --profile bench/dispatch.profile -- 2000000 3
 ```
 
-`run` exits with whatever `main` returns. `build --emit llvm|asm|obj` stops
-at an earlier stage. `-O0` to `-O3` set the optimisation level (default 2).
+`run` exits with whatever `main` returns. `build --emit llvm|asm|obj` stops at
+an earlier stage. `-O0` to `-O3` set the optimisation level (default 2).
+Integer program arguments go after `--` (see `arg` below).
 
 ## The language
 
 Types are `int` (32-bit, signed), `float` (64-bit IEEE), `bool`, `str`
-(string literals) and `void`. Every variable has a declared type and an
-initial value.
+(string literals) and `void`, plus fixed-size arrays of `int`, `float` and
+`bool`. Every variable has a declared type and an initial value.
 
 ```
 let greeting: str = "hello";        // globals take a literal
+let table: [int; 4] = [1, 2, 4, 8];
 
 fn average(a: float, b: float) -> float {
     return (a + b) / 2;             // the int 2 widens to float
 }
 
-fn main() -> int {
+fn sum(values: [int]) -> int {      // arrays are passed by reference
     let total: int = 0;
-    for (let i: int = 1; i <= 10; i++) {
-        if i % 3 == 0 {
-            continue;
-        } else if i > 8 {
-            break;
-        }
-        total += i;
+    for (let i: int = 0; i < len(values); i++) {
+        total += values[i];
     }
-    while total > 100 && !false {
-        total -= 1;
+    return total;
+}
+
+fn main() -> int {
+    let scratch: [int; 3] = [0; 3]; // [value; count] fills the array
+    scratch[1] = sum(table);
+    while scratch[1] > 10 && !false {
+        scratch[1] -= 1;
     }
-    printf("%s: %d %.2f\n", greeting, total, average(total, 1));
+    printf("%s: %d %.2f\n", greeting, scratch[1], average(scratch[1], 1));
     return int(average(3, 4));      // explicit cast, truncates
 }
 ```
 
 - Operators, loosest to tightest: `||`, `&&`, `== !=`, `< <= > >=`,
-  `+ -`, `* / %`, unary `- !`, then calls and postfix `++ --`.
+  `+ -`, `* / %`, unary `- !`, then calls, indexing and postfix `++ --`.
   `&&` and `||` short-circuit.
 - The only implicit conversion is `int` to `float`. Everything else needs
   `int(x)`, `float(x)` or `bool(x)`.
@@ -88,14 +100,29 @@ fn main() -> int {
   mutual recursion) works.
 - `printf` is built in. The compiler checks literal format strings against
   the argument types, so `printf("%d", 1.5)` is a compile error.
+- `arg(i)` returns the i-th integer program argument and `argc()` how many
+  there are. With `run` they come from the command line after `--`; a native
+  executable parses its own arguments and rejects anything that isn't a
+  32-bit integer.
+- `len(a)` is the length of an array.
 - The parentheses around `if` and `while` conditions are optional. The braces
   aren't.
 
-Nothing here is undefined behaviour. Integer arithmetic wraps. `x / 0` and
-`x % 0` stop the program with `runtime error: division by zero on line N`.
-`INT_MIN / -1` wraps to `INT_MIN`. Converting a float that doesn't fit, or
-NaN, to `int` saturates (NaN gives 0). Float `!=` is true when either side is
-NaN, as in C.
+Arrays: `let a: [T; N] = [x, y, z]` or `[value; N]`, with `T` one of `int`,
+`float`, `bool`. Parameters are written `[T]` and carry their length along. A
+local array holds at most 16,384 elements (bigger ones belong at the top
+level); there is no whole-array assignment and no returning arrays.
+
+Nothing here is undefined behaviour:
+
+- Integer arithmetic wraps. `x / 0` and `x % 0` stop the program with
+  `runtime error: division by zero on line N`. `INT_MIN / -1` wraps.
+- Every array access is checked with one unsigned comparison, so negative
+  indices fail too:
+  `runtime error: index 4 is out of bounds for an array of length 4 on line 3`.
+  Constant indices are checked at compile time.
+- Converting a float that doesn't fit, or NaN, to `int` saturates (NaN gives
+  0). Float `!=` is true when either side is NaN, as in C.
 
 ## Errors
 
@@ -120,7 +147,7 @@ bad.simi:4:12: error: undefined variable 'y'
 ```
 
 It also checks that non-void functions return on every path (an infinite
-loop with no `break` counts as returning). It warns about unreachable code
+loop with no `break` counts as returning), and warns about unreachable code
 and unused expression results.
 
 ## How it works
@@ -128,38 +155,102 @@ and unused expression results.
 ```
 source --lexer--> tokens --parser--> AST --sema--> typed AST --codegen--> LLVM IR
                                                                              |
-                                          LLVM -O2 pipeline (new pass manager)
+                                          LLVM pipeline (new pass manager)
                                                                              |
-                                          ORC JIT (run)  or  object file + cc (build)
+                                        ORC JIT (run)  or  object file + cc (build)
 ```
 
 | Module | Role |
 | --- | --- |
 | `lexer.py` | Hand-written scanner with line/column tracking and escape handling |
 | `parser.py` | Recursive descent for statements, Pratt parsing for expressions, panic-mode recovery |
-| `sema.py` | Scopes, name resolution, type checking, return-path and printf checks |
-| `codegen.py` | Typed AST to LLVM IR |
+| `sema.py` | Scopes, name resolution, type checking, return-path, printf and array checks |
+| `codegen.py` | Typed AST to LLVM IR, optionally instrumented or profile-weighted |
 | `compiler.py` | Pipeline, optimisation, JIT, object emission, linking |
+| `profile.py`, `pgo.py`, `tuner.py` | Profiles, the optimisation policy, the pipeline tuner |
+| `runner.py` | Runs programs in a child process, with timeouts |
 | `cli.py` | The `similang` command |
 
 Some decisions worth calling out:
 
 - **Sema leaves nothing for codegen to work out.** It writes a type on every
   expression, resolves every name to a symbol object, and wraps operands that
-  need widening in an explicit `Cast` node. Codegen then maps the tree to IR
-  without any type logic of its own. It has no scope handling either: it keys
-  storage on the symbol objects.
+  need widening in an explicit `Cast` node. Codegen maps the tree to IR with
+  no type logic of its own, and keys storage on the symbol objects rather than
+  handling scopes.
 - **Locals are allocas in a dedicated entry block.** That's the pattern
-  mem2reg and SROA look for. Codegen can stay simple (every variable lives in
-  memory), and LLVM promotes them all to registers at -O1 and up.
+  mem2reg and SROA look for. Codegen stays simple (every variable lives in
+  memory), and LLVM promotes them to registers at -O1 and up.
 - **No undefined behaviour reaches LLVM.** Division checks for zero and
-  handles `-1` with a `select`, and float-to-int goes through
-  `llvm.fptosi.sat`. Without this, -O2 would be free to turn a program into
-  one that prints something else. The differential test runs every program at
-  -O0 and -O2 to catch exactly that.
+  handles `-1` with a `select`, array accesses are bounds-checked, and
+  float-to-int goes through `llvm.fptosi.sat`. Without this, -O2 would be free
+  to turn a program into one that prints something else. The differential
+  tests run every program at -O0 and -O2 to catch exactly that.
 - **Runtime errors go to stderr.** Each libc spells `stderr` differently
   (`stderr` on glibc, `__stderrp` on macOS), so codegen picks one from the
   target triple. It flushes stdout first so output isn't lost.
+
+## Profile-guided optimisation
+
+`similang profile prog.simi -- args` runs an instrumented build and writes a
+JSON profile: one counter per function entry, two per branch (reached, taken)
+and one per call site. Probes are numbered per function in a fixed walk of the
+tree, and the file stores a hash of the source, so a profile that no longer
+matches is noticed per function and ignored with a warning, never misapplied.
+Profiles from several inputs merge with `--merge`. A run that fails writes no
+profile.
+
+With `--profile`, codegen emits branch weights, function entry counts and a
+module profile summary, which is what switches on LLVM's own profile-aware
+passes. On top of that, a small policy chosen with
+`--objective speed|size|balanced`:
+
+- functions that never ran are marked cold and compiled for size;
+- hot call sites to small, non-recursive functions are inlined;
+- under `size`, everything except the hot functions gets size attributes.
+
+`similang tune` searches LLVM pipeline settings (optimisation level, inlining
+threshold, unrolling, vectorisation, interleaving, and whether to use the
+profile at all) on the training input, keeps a change only if it wins by 2%,
+and checks that the result prints exactly what the `-O0` build prints. Plain
+-O2 is always a candidate, and the winning settings are written to a file that
+`run` and `build` accept with `--config`.
+
+### Does it help? Mostly not yet.
+
+Six programs in `bench/`, each profiled and tuned on a small **training**
+input and then timed on a different, larger **evaluation** input (the median
+of 7 runs of the native executable; `python bench/run.py` reproduces it).
+Ryzen 5 5600X, Linux container on WSL2, Python 3.12. Every build printed the
+same output as plain -O2. The table shows the change against plain -O2, which
+took 0.214 s (dispatch), 0.211 s (cold_code), 0.310 s (collatz), 0.216 s
+(mandelbrot), 0.226 s (fib) and 0.054 s (sieve).
+
+| program | PGO speed: time / code | PGO size: time / code | tuned: time / code |
+| --- | ---: | ---: | ---: |
+| dispatch | +1.4% / +2.5% | +52.2% / -31.0% | 0.0% / 0.0% |
+| cold_code | -4.2% / +1.8% | +8.4% / +1.0% | -0.8% / +15.4% |
+| collatz | -0.5% / +8.0% | +18.0% / -3.1% | +17.3% / +3.1% |
+| mandelbrot | +1.8% / +5.2% | +0.9% / +5.2% | +1.1% / 0.0% |
+| fib | +3.3% / -4.0% | +3.7% / -4.0% | -6.8% / -7.3% |
+| sieve | +14.6% / +10.3% | +15.9% / +10.3% | +3.3% / 0.0% |
+
+What this says, plainly:
+
+- The speed objective does not beat plain -O2 on these programs. The results
+  scatter between about -7% and +17% with no pattern, which looks like noise
+  and code alignment, not optimisation.
+- The size objective is the one clear effect: `dispatch` shrinks by 31% and
+  runs 52% slower. That trade is what it is built to make; it is only
+  interesting for code that is mostly cold.
+- The tuner is not reliable yet. On `collatz` it picked a setting that was 17%
+  slower on the evaluation input than plain -O2, so its short training runs
+  are fooled by noise. Getting this right needs longer, repeated measurements
+  with variance estimates, and programs where a profile should matter.
+
+The mechanism works and is tested (exact counters, stale-profile handling,
+policy decisions, byte-identical output under every objective); the benefit is
+unproven.
 
 ## Testing
 
@@ -168,19 +259,23 @@ pytest
 ```
 
 - **Golden programs.** Every file in `tests/programs/` and `examples/` is
-  compiled at -O0 and -O2, and its output must match `tests/expected/`
-  byte for byte.
-- **Differential testing.** `test_differential.py` generates random typed
-  expressions: int, bool and float, nested up to five deep, and built from
-  the values most likely to break things (`INT_MIN`, `-1`, `0`, ...). It
-  compiles and runs them at -O0 and -O2, and compares the output against a
-  Python model of the language's semantics. CI checks 2,400 expressions. I
-  also ran 300 seeds once, 120,000 expressions at each level, with no
-  mismatches.
-- **Diagnostics.** 43 error cases in `test_sema.py`, each checking the
-  message, plus tests for parser recovery.
-- **CLI and runtime.** Exit codes, division by zero (in a subprocess, since
-  it ends the process), every `--emit` target, and a real linked executable.
+  compiled at -O0 and -O2 and under each PGO objective, and its output must
+  match `tests/expected/` byte for byte.
+- **Differential testing.** Random int, bool and float expressions, and
+  random array programs (reads, writes, compound assignment, `++`/`--`,
+  computed indices), are compiled and run at -O0 and -O2 and compared against
+  a Python model of the language's semantics. They run in a child process, so
+  a miscompiled program that ends the process fails one test instead of the
+  whole session. I checked these tests by breaking the compiler on purpose
+  (a signed bounds check, `*` compiled as `+`) and confirming they fail.
+- **Diagnostics.** About 80 error cases, each checking the message, plus
+  parser recovery tests.
+- **Profile-guided optimisation.** Exact counter values, counters surviving
+  optimisation, stale profiles, policy decisions, metadata in the IR, and
+  output unchanged under every objective.
+- **CLI and runtime.** Exit codes, program arguments, division by zero and
+  out-of-bounds access in a subprocess, every `--emit` target, a real linked
+  executable, and a runaway program being stopped.
 
 CI runs ruff, mypy and the tests on Python 3.10 to 3.14 on Linux, and on
 macOS. It also builds the wheel and runs an example from a clean venv.
@@ -192,20 +287,25 @@ container on WSL2, Python 3.12:
 
 | | time |
 | --- | --- |
-| CPython 3.12 (same algorithm) | 0.94 s |
+| CPython 3.12 (same algorithm) | 0.93 s |
 | `similang run` (JIT, -O2), whole process | 0.13 s |
-| native executable from `similang build` | 0.024 s |
+| native executable from `similang build` | 0.022 s |
 
-0.09 s of the `run` figure is starting Python and loading llvmlite. The
-output is ordinary native code, so the executable runs about 40 times faster
-than CPython on this benchmark.
+0.10 s of the `run` figure is starting Python and loading llvmlite. The
+native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- No arrays, structs or user-defined types; `str` only holds literals.
-- `printf` is the only I/O, and there's no standard library.
+- Types are limited: one integer width (32-bit), no unsigned or byte types, no
+  structs, enums, pointers or heap memory, and `str` only holds literals.
+- Output is `printf` only, and there is no input, no files and no standard
+  library. There are no modules, generics or `extern` declarations.
+- Arrays are fixed-size and one-dimensional.
 - Windows isn't tested or supported natively; use WSL.
-- No debug info, so a debugger only sees the machine code.
+- No debug info, so a debugger only sees machine code.
+- The profile-guided optimiser does not yet make programs faster (see above).
+
+Most of this is on the roadmap in [docs/design.md](docs/design.md).
 
 ## License
 
