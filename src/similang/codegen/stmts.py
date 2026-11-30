@@ -7,8 +7,8 @@ from llvmlite import ir
 from similang import ast as A
 from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
-    LLVM_TYPES,
     ArrayStorage,
+    llvm_type,
 )
 from similang.types import ArrayType, Type
 
@@ -21,7 +21,7 @@ class StmtMixin(CodeGenBase):
 
     def _alloca(self, ty: Type, name: str) -> ir.AllocaInstr:
         assert self._allocas is not None
-        return self._allocas.alloca(LLVM_TYPES[ty], name=name)
+        return self._allocas.alloca(llvm_type(ty), name=name)
 
     def _function(self, fn: A.Function) -> None:
         assert fn.sym is not None

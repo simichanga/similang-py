@@ -8,7 +8,7 @@ from llvmlite import ir
 
 from similang.pgo import Decisions
 from similang.profile import AppliedProfile, ProbeMap
-from similang.types import Type
+from similang.types import ArrayType, Ty, Type
 
 I1 = ir.IntType(1)
 I8 = ir.IntType(8)
@@ -38,6 +38,18 @@ LLVM_TYPES: dict[Type, ir.Type] = {
     Type.STR: PTR,
     Type.VOID: VOID,
 }
+
+
+def llvm_type(ty: Ty) -> ir.Type:
+    """The LLVM type of a value of type `ty`.
+
+    This is the one place a language type becomes an LLVM type, so a new kind of
+    type (a struct, a pointer) is taught to code generation here.
+    """
+    if isinstance(ty, ArrayType):
+        raise TypeError(f"{ty} is storage, not a value; use its element type")
+    return LLVM_TYPES[ty]
+
 
 MAIN_FUNCTION = "similang.main"
 START_FUNCTION = "similang.start"  # i32 (i32 argc, i32* argv): run main, flush stdio

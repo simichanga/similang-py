@@ -11,8 +11,8 @@ from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
     I32,
     I64,
-    LLVM_TYPES,
     ArrayStorage,
+    llvm_type,
 )
 from similang.types import ArrayType, Ty, Type
 
@@ -21,13 +21,13 @@ class ArrayMixin(CodeGenBase):
     @staticmethod
     def _param_types(ty: Ty) -> list[ir.Type]:
         if isinstance(ty, ArrayType):
-            return [ir.PointerType(LLVM_TYPES[ty.element]), I32]  # base pointer, length
-        return [LLVM_TYPES[ty]]
+            return [ir.PointerType(llvm_type(ty.element)), I32]  # base pointer, length
+        return [llvm_type(ty)]
 
     def _global_array(self, let: A.Let) -> ArrayStorage:
         decl = let.declared
         assert isinstance(decl, ArrayType) and decl.length is not None
-        arr_ty = ir.ArrayType(LLVM_TYPES[decl.element], decl.length)
+        arr_ty = ir.ArrayType(llvm_type(decl.element), decl.length)
         gv = ir.GlobalVariable(self.module, arr_ty, name=let.name)
         gv.linkage = "internal"
         init = let.init
@@ -43,7 +43,7 @@ class ArrayMixin(CodeGenBase):
 
     def _local_array(self, stmt: A.Let, decl: ArrayType) -> ArrayStorage:
         assert self._allocas is not None and decl.length is not None
-        slot = self._allocas.alloca(ir.ArrayType(LLVM_TYPES[decl.element], decl.length), name=stmt.name)
+        slot = self._allocas.alloca(ir.ArrayType(llvm_type(decl.element), decl.length), name=stmt.name)
         zero = ir.Constant(I32, 0)
         base = self.b.gep(slot, [zero, zero], inbounds=True)
         length = ir.Constant(I32, decl.length)

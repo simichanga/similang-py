@@ -10,8 +10,8 @@ from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
     COUNTERS,
     I64,
-    LLVM_TYPES,
     MAIN_FUNCTION,
+    llvm_type,
 )
 from similang.codegen.entry import EntryMixin
 from similang.codegen.exprs import ExprMixin
@@ -34,13 +34,13 @@ class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, Runtim
                 self.values[let.sym] = self._global_array(let)
             else:
                 self.values[let.sym] = self._internal_global(
-                    let.name, LLVM_TYPES[let.declared], self._constant(let.init)
+                    let.name, llvm_type(let.declared), self._constant(let.init)
                 )
 
         for fn in program.functions:
             assert fn.sym is not None
             assert isinstance(fn.ret, Type)
-            fnty = ir.FunctionType(LLVM_TYPES[fn.ret], [t for p in fn.params for t in self._param_types(p.ty)])
+            fnty = ir.FunctionType(llvm_type(fn.ret), [t for p in fn.params for t in self._param_types(p.ty)])
             func = ir.Function(self.module, fnty, name=MAIN_FUNCTION if fn.name == "main" else fn.name)
             func.linkage = "internal"
             for attr in sorted(self.opts.decisions.function_attrs.get(fn.name, ())):

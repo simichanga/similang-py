@@ -35,11 +35,11 @@ def source_hash(source: str) -> str:
 
 
 def children(node: object) -> Iterator[object]:
-    """Child nodes in field order; symbols are references, not children."""
+    """Child nodes in field order; symbols and types are references, not children."""
     if not (is_dataclass(node) and not isinstance(node, type)):
         return
     for f in fields(node):
-        if f.name == "sym":
+        if f.name in ("sym", "ty"):  # references and annotations, not child nodes
             continue
         value = getattr(node, f.name)
         if isinstance(value, list):

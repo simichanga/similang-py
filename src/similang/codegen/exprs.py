@@ -22,8 +22,8 @@ from similang.codegen.consts import (
     I32,
     I64,
     INT_CMP,
-    LLVM_TYPES,
     ArrayStorage,
+    llvm_type,
 )
 from similang.types import ArrayType, Ty, Type, int_range
 
@@ -50,13 +50,13 @@ def type_constant(ty: Type, name: str) -> ir.Constant:
         "NEG_INFINITY": -math.inf,
         "NAN": math.nan,
     }[name]
-    return ir.Constant(LLVM_TYPES[ty], value)
+    return ir.Constant(llvm_type(ty), value)
 
 
 def int_constant(ty: Type, value: int) -> ir.Constant:
     """An integer constant, written in two's complement so unsigned values print validly."""
     half = 1 << (ty.bits - 1)
-    return ir.Constant(LLVM_TYPES[ty], ((value + half) % (1 << ty.bits)) - half)
+    return ir.Constant(llvm_type(ty), ((value + half) % (1 << ty.bits)) - half)
 
 
 class ExprMixin(CodeGenBase):
@@ -66,13 +66,13 @@ class ExprMixin(CodeGenBase):
                 ty = e.ty
                 assert isinstance(ty, Type) and not ty.is_literal
                 if ty.is_float:
-                    return ir.Constant(LLVM_TYPES[ty], float(e.value))
+                    return ir.Constant(llvm_type(ty), float(e.value))
                 if ty is Type.BOOL:
-                    return ir.Constant(LLVM_TYPES[ty], int(e.value))
+                    return ir.Constant(llvm_type(ty), int(e.value))
                 return int_constant(ty, int(e.value))
             case A.FloatLit():
                 assert isinstance(e.ty, Type) and e.ty.is_float
-                return ir.Constant(LLVM_TYPES[e.ty], e.value)
+                return ir.Constant(llvm_type(e.ty), e.value)
             case A.StrLit():
                 return self._string(e.value)
             case A.TypeConst():
@@ -120,7 +120,7 @@ class ExprMixin(CodeGenBase):
                 assert isinstance(ty, Type)
                 slot = self._place_ptr(e.target)
                 old = self.b.load(slot)
-                one = ir.Constant(LLVM_TYPES[ty], 1.0 if ty.is_float else 1)
+                one = ir.Constant(llvm_type(ty), 1.0 if ty.is_float else 1)
                 op = "+" if e.op == "++" else "-"
                 self.b.store(self._arith(op, ty, old, one, e.span.line), slot)
                 return old
@@ -184,7 +184,7 @@ class ExprMixin(CodeGenBase):
         `>>` is arithmetic for signed types and logical for unsigned ones.
         """
         b = self.b
-        llty = LLVM_TYPES[ty]
+        llty = llvm_type(ty)
         constant = isinstance(rhs, ir.Constant) and 0 <= int(rhs.constant) < ty.bits
         extend = b.sext if amount_ty.is_signed else b.zext
         wide = rhs if amount_ty.bits == 64 else extend(rhs, I64)
@@ -205,7 +205,7 @@ class ExprMixin(CodeGenBase):
 
     def _int_divide(self, op: str, ty: Type, lhs: ir.Value, rhs: ir.Value, line: int) -> ir.Value:
         b = self.b
-        llty = LLVM_TYPES[ty]
+        llty = llvm_type(ty)
         zero = ir.Constant(llty, 0)
         trap_bb = b.append_basic_block("div.zero")
         ok_bb = b.append_basic_block("div.ok")
@@ -321,7 +321,7 @@ class ExprMixin(CodeGenBase):
             case "min" | "max":
                 ty = e.ty
                 assert isinstance(ty, Type)
-                llty = LLVM_TYPES[ty]
+                llty = llvm_type(ty)
                 if ty.is_float:  # minnum/maxnum: if one side is NaN the other is the answer
                     name = f"llvm.{e.callee}num.f{ty.bits}"
                 else:
@@ -347,11 +347,11 @@ class ExprMixin(CodeGenBase):
         b = self.b
         if src is dst:
             return v
-        dst_ll = LLVM_TYPES[dst]
+        dst_ll = llvm_type(dst)
         if dst is Type.BOOL:
             if src.is_float:
-                return b.fcmp_unordered("!=", v, ir.Constant(LLVM_TYPES[src], 0.0))
-            return b.icmp_unsigned("!=", v, ir.Constant(LLVM_TYPES[src], 0))
+                return b.fcmp_unordered("!=", v, ir.Constant(llvm_type(src), 0.0))
+            return b.icmp_unsigned("!=", v, ir.Constant(llvm_type(src), 0))
         if src is Type.BOOL:
             return b.uitofp(v, dst_ll) if dst.is_float else b.zext(v, dst_ll)
         if src.is_integer and dst.is_integer:

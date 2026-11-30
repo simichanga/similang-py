@@ -7,9 +7,9 @@ from llvmlite import ir
 from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
     I32,
-    LLVM_TYPES,
     PTR,
     VOID,
+    llvm_type,
 )
 from similang.types import Type
 
@@ -71,4 +71,4 @@ class RuntimeMixin(CodeGenBase):
         """The saturating float-to-integer intrinsic for this pair of types."""
         kind = "fptosi" if dst.is_signed else "fptoui"
         name = f"llvm.{kind}.sat.i{dst.bits}.f{src.bits}"
-        return self._declare(name, LLVM_TYPES[dst], [LLVM_TYPES[src]])
+        return self._declare(name, llvm_type(dst), [llvm_type(src)])
