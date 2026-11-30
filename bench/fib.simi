@@ -1,0 +1,12 @@
+// Naive recursive Fibonacci: call-heavy, and recursion can't be inlined away.
+fn fib(n: int) -> int {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() -> int {
+    printf("%d\n", fib(arg(0)));
+    return 0;
+}

@@ -12,6 +12,8 @@ from typing import Any
 
 from similang import __version__
 from similang.compiler import (
+    BuildOptions,
+    Compilation,
     compile_to_llvm,
     emit_assembly,
     emit_object,
@@ -21,10 +23,20 @@ from similang.compiler import (
 )
 from similang.diagnostics import CompileError, Diagnostics, Span
 from similang.lexer import tokenize
+from similang.pgo import Objective, decide
+from similang.profile import AppliedProfile, Profile, ProfileError
+from similang.runner import RunFailed, run_in_child
+from similang.tuner import load_config, tune
+
+USAGE_ARGS = "program arguments (integers) go after --, e.g. similang run prog.simi -- 30 7"
+
+
+class UsageError(Exception):
+    pass
 
 
 def _tree(node: Any) -> Any:
-    """The syntax tree as plain JSON-able data, for --emit ast."""
+    """The syntax tree as plain JSON-able data, for dump ast."""
     if isinstance(node, list):
         return [_tree(n) for n in node]
     if isinstance(node, Enum | Span):
@@ -39,39 +51,112 @@ def _tree(node: Any) -> Any:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="similang", description="Compiler for the Similang language.")
+    p = argparse.ArgumentParser(prog="similang", description="Compiler for the Similang language.", epilog=USAGE_ARGS)
     p.add_argument("--version", action="version", version=f"similang {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
-    def add(name: str, help: str) -> argparse.ArgumentParser:
-        cmd = sub.add_parser(name, help=help)
+    def add(name: str, help: str, opt_default: int | None = 2) -> argparse.ArgumentParser:
+        cmd = sub.add_parser(name, help=help, epilog=USAGE_ARGS)
         cmd.add_argument("file", type=Path, help="source file (.simi)")
+        if opt_default is not None:
+            cmd.add_argument(
+                "-O", dest="opt", type=int, choices=range(4), default=opt_default, help="optimisation level"
+            )
         return cmd
 
-    for name, help in (("run", "compile in memory and run"), ("build", "compile to a native executable")):
-        cmd = add(name, help)
-        cmd.add_argument("-O", dest="opt", type=int, choices=range(4), default=2, help="optimisation level (default 2)")
-    sub.choices["build"].add_argument("-o", dest="output", type=Path, help="output path")
-    sub.choices["build"].add_argument(
-        "--emit",
-        choices=("exe", "obj", "asm", "llvm"),
-        default="exe",
-        help="what to write (default: a linked executable)",
-    )
-    add("check", "type-check only")
-    dump = add("dump", "print an intermediate form")
+    def add_pgo(cmd: argparse.ArgumentParser) -> None:
+        cmd.add_argument("--profile", type=Path, help="use a profile recorded by 'similang profile'")
+        cmd.add_argument(
+            "--objective",
+            choices=[o.value for o in Objective],
+            help="what the profile is used for (default speed)",
+        )
+        cmd.add_argument("--config", type=Path, help="use pipeline settings found by 'similang tune'")
+
+    run = add("run", "compile in memory and run")
+    add_pgo(run)
+
+    build = add("build", "compile to a native executable")
+    add_pgo(build)
+    build.add_argument("-o", dest="output", type=Path, help="output path")
+    build.add_argument("--emit", choices=("exe", "obj", "asm", "llvm"), default="exe", help="what to write")
+
+    prof = add("profile", "run an instrumented build and record where it spends its time")
+    prof.add_argument("-o", dest="output", type=Path, help="profile path (default: FILE.profile)")
+    prof.add_argument("--merge", action="store_true", help="add to an existing profile instead of replacing it")
+
+    tun = add("tune", "search pipeline settings for this program and objective", opt_default=None)
+    tun.add_argument("--profile", type=Path, help="profile to tune with (recommended)")
+    tun.add_argument("--objective", choices=[o.value for o in Objective], default="speed")
+    tun.add_argument("--runs", type=int, default=5, help="timed runs per candidate (default 5)")
+    tun.add_argument("-o", dest="output", type=Path, help="settings path (default: FILE.tuned.json)")
+
+    add("check", "type-check only", opt_default=None)
+    dump = add("dump", "print an intermediate form", opt_default=0)
     dump.add_argument("form", nargs="?", choices=("tokens", "ast", "llvm"), default="llvm")
-    dump.add_argument("-O", dest="opt", type=int, choices=range(4), default=0)
+    add_pgo(dump)
     return p
 
 
+def _split_program_args(argv: list[str]) -> tuple[list[str], list[int]]:
+    if "--" not in argv:
+        return argv, []
+    i = argv.index("--")
+    values = []
+    for raw in argv[i + 1 :]:
+        try:
+            values.append(int(raw))
+        except ValueError:
+            raise UsageError(f"program arguments must be integers, got {raw!r}") from None
+        if not -(2**31) <= values[-1] < 2**31:
+            raise UsageError(f"program argument {raw} doesn't fit in a 32-bit int")
+    return argv[:i], values
+
+
+def _build_options(args: argparse.Namespace, comp: Compilation) -> BuildOptions:
+    opts = BuildOptions(opt_level=args.opt)
+    if getattr(args, "config", None):
+        try:
+            opts.objective, opts.pipeline = load_config(args.config)
+        except (OSError, ValueError, KeyError) as e:
+            raise UsageError(f"can't use {args.config}: {e}") from None
+    if getattr(args, "objective", None):
+        opts.objective = Objective(args.objective)
+    if getattr(args, "profile", None):
+        try:
+            opts.profile = Profile.load(args.profile)
+        except ProfileError as e:
+            raise UsageError(str(e)) from None
+    return opts
+
+
+def _print_profile_summary(profile: Profile, comp: Compilation, path: Path) -> None:
+    assert comp.program is not None
+    applied = AppliedProfile.match(profile, comp.program, comp.source)
+    d = decide(comp.program, applied, Objective.SPEED)
+    total = sum(f.work for f in profile.functions.values()) or 1
+    print(f"wrote {path} ({profile.runs} run(s))", file=sys.stderr)
+    print(f"  {'function':<20} {'calls':>12} {'blocks':>14} {'share':>7}", file=sys.stderr)
+    for name, fp in sorted(profile.functions.items(), key=lambda kv: -kv[1].work):
+        tag = " hot" if name in d.hot else " cold" if name in d.cold else ""
+        print(f"  {name:<20} {fp.entry:>12,} {fp.work:>14,} {fp.work / total:>6.1%}{tag}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(sys.argv[1:] if argv is None else argv)
+    except UsageError as e:
+        print(f"similang: {e}", file=sys.stderr)
+        return 2
+
+
+def _main(argv: list[str]) -> int:
+    argv, program_args = _split_program_args(argv)
     args = _parser().parse_args(argv)
     try:
         source = args.file.read_text(encoding="utf-8")
     except OSError as e:
-        print(f"similang: can't read {args.file}: {e.strerror}", file=sys.stderr)
-        return 2
+        raise UsageError(f"can't read {args.file}: {e.strerror}") from None
     filename = str(args.file)
 
     if args.command == "dump" and args.form == "tokens":
@@ -92,34 +177,97 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "check":
         return 0
-    if args.command == "dump":
-        if args.form == "ast":
-            print(json.dumps(_tree(comp.program), indent=2))
-        else:
-            print(compile_to_llvm(comp, args.opt), end="")
+    if args.command == "dump" and args.form == "ast":
+        print(json.dumps(_tree(comp.program), indent=2))
         return 0
+    if args.command == "profile":
+        return _profile(args, comp, program_args)
+    if args.command == "tune":
+        return _tune(args, comp, program_args)
 
-    module = compile_to_llvm(comp, args.opt)
+    opts = _build_options(args, comp)
+    opts.native_entry = args.command == "build"
+    build = compile_to_llvm(comp, opts)
+    for w in build.warnings:
+        print(f"similang: warning: {w}", file=sys.stderr)
+    module, level = build.module, opts.speed_level
+
+    if args.command == "dump":
+        print(module, end="")
+        return 0
     if args.command == "run":
         sys.stdout.flush()
-        return run_jit(module, args.opt)
+        return run_jit(module, program_args, level).exit_code
 
     out: Path = args.output or args.file.with_suffix({"exe": "", "obj": ".o", "asm": ".s", "llvm": ".ll"}[args.emit])
     if args.emit == "llvm":
         out.write_text(str(module), encoding="utf-8")
     elif args.emit == "asm":
-        out.write_text(emit_assembly(module, args.opt), encoding="utf-8")
+        out.write_text(emit_assembly(module, level), encoding="utf-8")
     elif args.emit == "obj":
-        emit_object(module, out, args.opt)
+        out.write_bytes(emit_object(module, level))
     else:
         with tempfile.TemporaryDirectory() as tmp:
             obj = Path(tmp) / "out.o"
-            emit_object(module, obj, args.opt)
+            obj.write_bytes(emit_object(module, level))
             try:
                 link(obj, out)
             except (RuntimeError, subprocess.CalledProcessError) as e:
                 print(f"similang: link failed: {e}", file=sys.stderr)
                 return 1
+    return 0
+
+
+def _profile(args: argparse.Namespace, comp: Compilation, program_args: list[int]) -> int:
+    out: Path = args.output or args.file.with_suffix(".profile")
+    build = compile_to_llvm(comp, BuildOptions(opt_level=args.opt, instrument=True))
+    assert build.probes is not None
+    try:
+        result = run_in_child(build.module, "profile", program_args, args.opt, counters=build.probes.count)
+    except RunFailed as e:
+        print(f"similang: {e}; no profile written", file=sys.stderr)
+        return 1
+    profile = build.probes.to_profile(result.counters, comp.source)
+    if args.merge and out.exists():
+        try:
+            profile = Profile.load(out).merge(profile)
+        except ProfileError as e:
+            raise UsageError(str(e)) from None
+    profile.save(out)
+    _print_profile_summary(profile, comp, out)
+    return result.exit_code
+
+
+def _tune(args: argparse.Namespace, comp: Compilation, program_args: list[int]) -> int:
+    profile = None
+    if args.profile:
+        try:
+            profile = Profile.load(args.profile)
+        except ProfileError as e:
+            raise UsageError(str(e)) from None
+    out: Path = args.output or args.file.with_suffix(".tuned.json")
+    try:
+        result = tune(
+            comp,
+            Objective(args.objective),
+            profile,
+            program_args,
+            runs=args.runs,
+            log=lambda line: print(f"  {line}", file=sys.stderr),
+        )
+    except RunFailed as e:
+        print(f"similang: {e}", file=sys.stderr)
+        return 1
+    for w in result.warnings:
+        print(f"similang: warning: {w}", file=sys.stderr)
+    out.write_text(result.to_json(), encoding="utf-8")
+    b, best = result.baseline, result.best
+    print(
+        f"-O2:  {b.time_ns / 1e6:.3f} ms, {b.text_bytes} B of code\n"
+        f"best: {best.time_ns / 1e6:.3f} ms, {best.text_bytes} B of code  ({len(result.trials)} builds tried)\n"
+        f"wrote {out}",
+        file=sys.stderr,
+    )
     return 0
 
 

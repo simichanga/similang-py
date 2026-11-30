@@ -1,0 +1,194 @@
+// A small hot loop surrounded by error handling and diagnostics that a
+// normal run never reaches. A profile marks that code cold: it is kept,
+// but compiled for size and moved out of the way of the hot path.
+fn checksum(n: int) -> int {
+    let h: int = 17;
+    for (let i: int = 0; i < n; i++) {
+        h = (h * 31 + i % 1000) % 1000003;
+        if h < 0 {
+            explain_negative(h, i);
+        }
+        if h == 999999 && i % 7 == 99 {
+            explain_collision(h, i);
+        }
+    }
+    return h;
+}
+
+fn explain_negative(h: int, i: int) {
+    printf("diagnostic negative: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 3) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 5;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  negative score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_collision(h: int, i: int) {
+    printf("diagnostic collision: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 4) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 6;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  collision score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_overflow(h: int, i: int) {
+    printf("diagnostic overflow: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 5) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 7;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  overflow score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_range(h: int, i: int) {
+    printf("diagnostic range: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 6) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 8;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  range score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_drift(h: int, i: int) {
+    printf("diagnostic drift: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 7) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 9;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  drift score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_parity(h: int, i: int) {
+    printf("diagnostic parity: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 8) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 10;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  parity score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_stall(h: int, i: int) {
+    printf("diagnostic stall: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 9) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 11;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  stall score %.3f\n", float(total) / 64.0);
+}
+
+fn explain_skew(h: int, i: int) {
+    printf("diagnostic skew: h=%d at step %d\n", h, i);
+    let total: int = 0;
+    for (let j: int = 1; j <= 64; j++) {
+        let v: int = (h + j * 10) % (j + 1);
+        if v % 2 == 0 {
+            total += v * j;
+        } else if v % 3 == 0 {
+            total -= v;
+        } else {
+            total += j % 12;
+        }
+        if j % 16 == 0 {
+            printf("  window %d: %d\n", j / 16, total);
+        }
+    }
+    printf("  skew score %.3f\n", float(total) / 64.0);
+}
+
+fn main() -> int {
+    let n: int = arg(0);
+    let h: int = checksum(n);
+    printf("%d\n", h);
+    // diagnostics for inputs this program never sees in practice
+    if h == -8 {
+        explain_overflow(h, n);
+    }
+    if h == -5 {
+        explain_range(h, n);
+    }
+    if h == -5 {
+        explain_drift(h, n);
+    }
+    if h == -6 {
+        explain_parity(h, n);
+    }
+    if h == -5 {
+        explain_stall(h, n);
+    }
+    if h == -4 {
+        explain_skew(h, n);
+    }
+    return 0;
+}

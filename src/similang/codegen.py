@@ -5,20 +5,35 @@ shape LLVM's mem2reg/SROA expects; at -O1 and above they all become SSA
 registers. Nothing the language allows is undefined behaviour in the IR:
 integer overflow wraps, integer division by zero stops the program with an
 error, INT_MIN / -1 wraps, and float -> int conversion saturates.
+
+Entry points: the user's `main` becomes `similang.main`. `similang.start`
+takes the program's integer arguments, runs main and flushes stdio; the JIT
+calls it directly. Native builds also get a C `main` that parses argv into
+integers and calls `similang.start`.
+
+Profile-guided builds: with a ProbeMap, every probe gets a counter in
+`similang.counters`; with an applied profile, branches get `!prof` weights
+and functions/calls get the attributes pgo.decide() picked.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from llvmlite import ir
 
 from similang import ast as A
-from similang.types import Type
+from similang.pgo import Decisions
+from similang.profile import AppliedProfile, BranchNode, ProbeMap
+from similang.types import INT_MAX, INT_MIN, Type
 
 I1 = ir.IntType(1)
 I8 = ir.IntType(8)
 I32 = ir.IntType(32)
+I64 = ir.IntType(64)
 F64 = ir.DoubleType()
 PTR = I8.as_pointer()
+I32PTR = I32.as_pointer()
 VOID = ir.VoidType()
 
 LLVM_TYPES: dict[Type, ir.Type] = {
@@ -29,16 +44,32 @@ LLVM_TYPES: dict[Type, ir.Type] = {
     Type.VOID: VOID,
 }
 
-START_FUNCTION = "similang.start"  # what the JIT calls: main, then flush stdio
+MAIN_FUNCTION = "similang.main"
+START_FUNCTION = "similang.start"  # i32 (i32 argc, i32* argv): run main, flush stdio
+COUNTERS = "similang.counters"
 
-INT_CMP = {"<": "<", "<=": "<=", ">": ">", ">=": ">=", "==": "==", "!=": "!="}
+INT_CMP = {"<", "<=", ">", ">=", "==", "!="}
+MAX_WEIGHT = 2**31 - 1
+COLD_WEIGHTS = (1, 2**20)  # (error path, normal path) for runtime checks
+# the cutoffs clang's ProfileSummary uses, in parts per million of all counts
+SUMMARY_CUTOFFS = [10000, 100000, 200000, 300000, 400000, 500000, 600000, 700000, 800000, 900000,
+                   950000, 990000, 999000, 999900, 999990, 999999]  # fmt: skip
+
+
+@dataclass
+class Options:
+    native_entry: bool = False  # emit a C main(argc, argv)
+    probes: ProbeMap | None = None  # instrument for profiling
+    profile: AppliedProfile | None = None
+    decisions: Decisions = field(default_factory=Decisions)
 
 
 class CodeGen:
-    def __init__(self, module_name: str, triple: str = "", data_layout: str = "") -> None:
+    def __init__(self, module_name: str, triple: str = "", data_layout: str = "", options: Options | None = None):
         self.module = ir.Module(name=module_name)
         self.module.triple = triple
         self.module.data_layout = data_layout
+        self.opts = options or Options()
         self.values: dict[A.Symbol, ir.Value] = {}  # variable -> its storage
         self.functions: dict[A.Symbol, ir.Function] = {}
         self.strings: dict[str, ir.Constant] = {}
@@ -46,33 +77,49 @@ class CodeGen:
         self._runtime: dict[str, ir.Function] = {}
         self._builder: ir.IRBuilder | None = None
         self._allocas: ir.IRBuilder | None = None
+        self._counters: ir.GlobalVariable | None = None
+        self._argc = self._internal_global("similang.argc", I32, ir.Constant(I32, 0))
+        self._argv = self._internal_global("similang.argv", I32PTR, ir.Constant(I32PTR, None))
 
     @property
     def b(self) -> ir.IRBuilder:
         assert self._builder is not None
         return self._builder
 
+    def _internal_global(self, name: str, ty: ir.Type, init: ir.Constant) -> ir.GlobalVariable:
+        gv = ir.GlobalVariable(self.module, ty, name=name)
+        gv.linkage = "internal"
+        gv.initializer = init
+        return gv
+
     # ---- module ----
 
     def generate(self, program: A.Program) -> ir.Module:
+        if self.opts.probes is not None:
+            arr = ir.ArrayType(I64, max(self.opts.probes.count, 1))
+            self._counters = ir.GlobalVariable(self.module, arr, name=COUNTERS)
+            self._counters.initializer = ir.Constant(arr, None)
+
         for let in program.globals:
             assert let.sym is not None
-            gv = ir.GlobalVariable(self.module, LLVM_TYPES[let.declared], name=let.name)
-            gv.linkage = "internal"
-            gv.initializer = self._constant(let.init)
-            self.values[let.sym] = gv
+            self.values[let.sym] = self._internal_global(let.name, LLVM_TYPES[let.declared], self._constant(let.init))
 
         for fn in program.functions:
             assert fn.sym is not None
             fnty = ir.FunctionType(LLVM_TYPES[fn.ret], [LLVM_TYPES[p.ty] for p in fn.params])
-            func = ir.Function(self.module, fnty, name=fn.name)
-            if fn.name != "main":
-                func.linkage = "internal"
+            func = ir.Function(self.module, fnty, name=MAIN_FUNCTION if fn.name == "main" else fn.name)
+            func.linkage = "internal"
+            for attr in sorted(self.opts.decisions.function_attrs.get(fn.name, ())):
+                func.attributes.add(attr)
             self.functions[fn.sym] = func
 
         for fn in program.functions:
             self._function(fn)
+        if self.opts.profile is not None and self.opts.profile.functions:
+            self._attach_profile(program, self.opts.profile)
         self._start_function()
+        if self.opts.native_entry:
+            self._native_main()
         return self.module
 
     def _constant(self, e: A.Expr) -> ir.Constant:
@@ -103,11 +150,59 @@ class CodeGen:
         main = next((f for s, f in self.functions.items() if s.name == "main"), None)
         if main is None:
             return
-        start = ir.Function(self.module, ir.FunctionType(I32, []), name=START_FUNCTION)
+        start = ir.Function(self.module, ir.FunctionType(I32, [I32, I32PTR]), name=START_FUNCTION)
         b = ir.IRBuilder(start.append_basic_block("entry"))
+        b.store(start.args[0], self._argc)
+        b.store(start.args[1], self._argv)
         code = b.call(main, [])
         b.call(self._fflush(), [ir.Constant(PTR, None)])
         b.ret(code)
+
+    def _native_main(self) -> None:
+        """C entry point: parse each argv[i] as an int, strictly, then start."""
+        fn = ir.Function(self.module, ir.FunctionType(I32, [I32, PTR.as_pointer()]), name="main")
+        argc, argv = fn.args
+        entry = fn.append_basic_block("entry")
+        b = ir.IRBuilder(entry)
+        endp = b.alloca(PTR, name="end")
+        n = b.sub(argc, ir.Constant(I32, 1), name="n")
+        vals = b.alloca(I32, size=n, name="vals")
+        i_slot = b.alloca(I32, name="i")
+        b.store(ir.Constant(I32, 0), i_slot)
+        cond_bb, body_bb, bad_bb, ok_bb, done_bb = (
+            fn.append_basic_block(name) for name in ("cond", "body", "bad", "ok", "done")
+        )
+        b.branch(cond_bb)
+
+        b.position_at_end(cond_bb)
+        i = b.load(i_slot)
+        b.cbranch(b.icmp_signed("<", i, n), body_bb, done_bb)
+
+        b.position_at_end(body_bb)
+        text = b.load(b.gep(argv, [b.add(i, ir.Constant(I32, 1))]))
+        strtol = self._declare("strtol", I64, [PTR, PTR.as_pointer(), I32])
+        value = b.call(strtol, [text, endp, ir.Constant(I32, 10)])
+        end = b.load(endp)
+        empty = b.icmp_unsigned("==", end, text)
+        trailing = b.icmp_unsigned("!=", b.load(end), ir.Constant(I8, 0))
+        too_small = b.icmp_signed("<", value, ir.Constant(I64, INT_MIN))
+        too_big = b.icmp_signed(">", value, ir.Constant(I64, INT_MAX))
+        bad = b.or_(b.or_(empty, trailing), b.or_(too_small, too_big))
+        self._cold_branch(b, bad, bad_bb, ok_bb)
+
+        b.position_at_end(bad_bb)
+        bad_argument = self._error("bad_argument", "error: argument %d is not a 32-bit integer\n", 1)
+        b.call(bad_argument, [b.add(i, ir.Constant(I32, 1))])
+        b.unreachable()
+
+        b.position_at_end(ok_bb)
+        b.store(b.trunc(value, I32), b.gep(vals, [i]))
+        b.store(b.add(i, ir.Constant(I32, 1)), i_slot)
+        b.branch(cond_bb)
+
+        b.position_at_end(done_bb)
+        start = self.module.globals[START_FUNCTION]
+        b.ret(b.call(start, [n, vals]))
 
     # ---- runtime support ----
 
@@ -126,9 +221,6 @@ class CodeGen:
     def _stderr(self, b: ir.IRBuilder) -> ir.Value | None:
         """The C `stderr` stream, which every libc spells differently."""
         triple = self.module.triple
-        if "windows" in triple or "msvc" in triple:
-            iob = self._declare("__acrt_iob_func", PTR, [I32])
-            return b.call(iob, [ir.Constant(I32, 2)])
         name = "__stderrp" if ("darwin" in triple or "apple" in triple) else "stderr" if "linux" in triple else None
         if name is None:
             return None
@@ -138,32 +230,121 @@ class CodeGen:
             gv.linkage = "external"
         return b.load(gv)
 
-    def _div_by_zero(self) -> ir.Function:
-        name = "similang.div_by_zero"
+    def _error(self, key: str, fmt: str, nargs: int) -> ir.Function:
+        """A noreturn function that prints `fmt` to stderr and exits with 1."""
+        name = f"similang.error.{key}"
         if name in self._runtime:
             return self._runtime[name]
-        fn = ir.Function(self.module, ir.FunctionType(VOID, [I32]), name=name)
+        fn = ir.Function(self.module, ir.FunctionType(VOID, [I32] * nargs), name=name)
         fn.linkage = "internal"
-        fn.attributes.add("noreturn")
-        fn.attributes.add("cold")
-        fn.attributes.add("noinline")
+        for attr in ("noreturn", "cold", "noinline"):
+            fn.attributes.add(attr)
         self._runtime[name] = fn
 
         b = ir.IRBuilder(fn.append_basic_block("entry"))
-        b.call(self._fflush(), [ir.Constant(PTR, None)])
-        msg = self._string("runtime error: division by zero on line %d\n")
+        b.call(self._fflush(), [ir.Constant(PTR, None)])  # keep output written so far
+        msg = self._string(fmt)
         stream = self._stderr(b)
         if stream is not None:
             fprintf = self._declare("fprintf", I32, [PTR, PTR], var_arg=True)
-            b.call(fprintf, [stream, msg, fn.args[0]])
+            b.call(fprintf, [stream, msg, *fn.args])
         else:
-            b.call(self._printf(), [msg, fn.args[0]])
+            b.call(self._printf(), [msg, *fn.args])
         b.call(self._declare("exit", VOID, [I32]), [ir.Constant(I32, 1)])
         b.unreachable()
         return fn
 
     def _fptosi_sat(self) -> ir.Function:
         return self._declare("llvm.fptosi.sat.i32.f64", I32, [F64])
+
+    # ---- profiling ----
+
+    def _weights(self, true_weight: int, false_weight: int) -> ir.MDValue:
+        scale = max(1, -(-max(true_weight, false_weight) // MAX_WEIGHT))
+        return self.module.add_metadata(
+            [
+                ir.MetaDataString(self.module, "branch_weights"),
+                ir.Constant(I32, true_weight // scale),
+                ir.Constant(I32, false_weight // scale),
+            ]
+        )
+
+    def _attach_profile(self, program: A.Program, applied: AppliedProfile) -> None:
+        """Function entry counts plus a module ProfileSummary, as clang emits them.
+
+        The summary is what lets LLVM's own profile-aware passes (the
+        inliner's hot call site threshold, profile-guided size optimisation
+        of cold blocks, hot/cold function placement) tell hot from cold.
+        """
+        md = self.module.add_metadata
+        for fn in program.functions:
+            fp = applied.functions.get(fn.name)
+            if fp is not None:
+                assert fn.sym is not None
+                entry = md([ir.MetaDataString(self.module, "function_entry_count"), ir.Constant(I64, fp.entry)])
+                self.functions[fn.sym].set_metadata("prof", entry)
+
+        entries = [f.entry for f in applied.functions.values()]
+        internal = [c for f in applied.functions.values() for r, t in f.branches for c in (t, r - t)]
+        counts = sorted(entries + internal, reverse=True)
+        total = sum(counts)
+
+        def field(name: str, value: int) -> ir.MDValue:
+            return md([ir.MetaDataString(self.module, name), ir.Constant(I64, value)])
+
+        detailed = []
+        running, i = 0, 0
+        for cutoff in SUMMARY_CUTOFFS:
+            while i < len(counts) and running * 1_000_000 < cutoff * total:
+                running += counts[i]
+                i += 1
+            min_count = counts[i - 1] if i else 0
+            detailed.append(md([ir.Constant(I32, cutoff), ir.Constant(I64, min_count), ir.Constant(I32, i)]))
+        summary = md(
+            [
+                md([ir.MetaDataString(self.module, "ProfileFormat"), ir.MetaDataString(self.module, "InstrProf")]),
+                field("TotalCount", total),
+                field("MaxCount", counts[0] if counts else 0),
+                field("MaxInternalCount", max(internal, default=0)),
+                field("MaxFunctionCount", max(entries, default=0)),
+                field("NumCounts", len(counts)),
+                field("NumFunctions", len(entries)),
+                md([ir.MetaDataString(self.module, "DetailedSummary"), md(detailed)]),
+            ]
+        )
+        flag = md([ir.Constant(I32, 1), ir.MetaDataString(self.module, "ProfileSummary"), summary])
+        self.module.add_named_metadata("llvm.module.flags", flag)
+
+    def _cold_branch(self, b: ir.IRBuilder, cond: ir.Value, error_bb: ir.Block, ok_bb: ir.Block) -> None:
+        br = b.cbranch(cond, error_bb, ok_bb)
+        br.set_metadata("prof", self._weights(*COLD_WEIGHTS))
+
+    def _count(self, index: int) -> None:
+        assert self._counters is not None
+        slot = self.b.gep(self._counters, [ir.Constant(I32, 0), ir.Constant(I32, index)])
+        self.b.store(self.b.add(self.b.load(slot), ir.Constant(I64, 1)), slot)
+
+    def _branch(
+        self, node: BranchNode, cond: ir.Value, true_bb: ir.Block, false_bb: ir.Block, taken_is_true: bool
+    ) -> None:
+        """cbranch for an instrumented branch site.
+
+        The probe's "taken" side is the then/body/rhs block. For `||` that is
+        the false edge, hence `taken_is_true`.
+        """
+        probes = self.opts.probes
+        if probes is not None:
+            self._count(probes.branch_index[node])  # reached
+        br = self.b.cbranch(cond, true_bb, false_bb)
+        counts = self.opts.profile.branches.get(node) if self.opts.profile else None
+        if counts is not None and counts[0] > 0:
+            reached, taken = counts
+            t, f = (taken, reached - taken) if taken_is_true else (reached - taken, taken)
+            br.set_metadata("prof", self._weights(t, f))
+
+    def _count_taken(self, node: BranchNode) -> None:
+        if self.opts.probes is not None:
+            self._count(self.opts.probes.branch_index[node] + 1)
 
     # ---- functions and statements ----
 
@@ -180,6 +361,8 @@ class CodeGen:
         self._allocas = ir.IRBuilder(entry)
         self._allocas.position_before(self._allocas.branch(body))
         self._builder = ir.IRBuilder(body)
+        if self.opts.probes is not None:
+            self._count(self.opts.probes.functions[fn.name].entry)
         for param, arg in zip(fn.params, func.args, strict=True):
             assert param.sym is not None
             arg.name = param.name
@@ -220,11 +403,11 @@ class CodeGen:
             case A.If():
                 self._if(stmt)
             case A.While():
-                self._loop(stmt.cond, stmt.body, None)
+                self._loop(stmt, stmt.cond, stmt.body, None)
             case A.For():
                 if stmt.init is not None:
                     self._stmt(stmt.init)
-                self._loop(stmt.cond, stmt.body, stmt.step)
+                self._loop(stmt, stmt.cond, stmt.body, stmt.step)
             case A.Break():
                 self.b.branch(self.loops[-1][0])
             case A.Continue():
@@ -241,9 +424,10 @@ class CodeGen:
         then_bb = self.b.append_basic_block("if.then")
         else_bb = self.b.append_basic_block("if.else") if stmt.otherwise else None
         end_bb = self.b.append_basic_block("if.end")
-        self.b.cbranch(self._expr(stmt.cond), then_bb, else_bb or end_bb)
+        self._branch(stmt, self._expr(stmt.cond), then_bb, else_bb or end_bb, taken_is_true=True)
 
         self.b.position_at_end(then_bb)
+        self._count_taken(stmt)
         self._block(stmt.then)
         if not self.b.block.is_terminated:
             self.b.branch(end_bb)
@@ -256,7 +440,7 @@ class CodeGen:
                 self.b.branch(end_bb)
         self.b.position_at_end(end_bb)
 
-    def _loop(self, cond: A.Expr | None, body: A.Block, step: A.Stmt | None) -> None:
+    def _loop(self, node: A.While | A.For, cond: A.Expr | None, body: A.Block, step: A.Stmt | None) -> None:
         cond_bb = self.b.append_basic_block("loop.cond")
         body_bb = self.b.append_basic_block("loop.body")
         step_bb = self.b.append_basic_block("loop.step") if step is not None else cond_bb
@@ -267,10 +451,12 @@ class CodeGen:
         if cond is None:
             self.b.branch(body_bb)
         else:
-            self.b.cbranch(self._expr(cond), body_bb, end_bb)
+            self._branch(node, self._expr(cond), body_bb, end_bb, taken_is_true=True)
 
         self.loops.append((end_bb, step_bb))
         self.b.position_at_end(body_bb)
+        if cond is not None:
+            self._count_taken(node)
         self._block(body)
         if not self.b.block.is_terminated:
             self.b.branch(step_bb)
@@ -369,10 +555,10 @@ class CodeGen:
         zero = ir.Constant(I32, 0)
         trap_bb = b.append_basic_block("div.zero")
         ok_bb = b.append_basic_block("div.ok")
-        b.cbranch(b.icmp_signed("==", rhs, zero), trap_bb, ok_bb)
+        self._cold_branch(b, b.icmp_signed("==", rhs, zero), trap_bb, ok_bb)
 
         b.position_at_end(trap_bb)
-        b.call(self._div_by_zero(), [ir.Constant(I32, line)])
+        b.call(self._error("div_zero", "runtime error: division by zero on line %d\n", 1), [ir.Constant(I32, line)])
         b.unreachable()
 
         # sdiv/srem overflow (and trap on x86) for INT_MIN / -1, so divide by 1
@@ -386,15 +572,16 @@ class CodeGen:
 
     def _logical(self, e: A.Binary) -> ir.Value:
         lhs = self._expr(e.left)
-        lhs_bb = self.b.block
         rhs_bb = self.b.append_basic_block("logic.rhs")
         end_bb = self.b.append_basic_block("logic.end")
         if e.op == "&&":
-            self.b.cbranch(lhs, rhs_bb, end_bb)
+            self._branch(e, lhs, rhs_bb, end_bb, taken_is_true=True)
         else:
-            self.b.cbranch(lhs, end_bb, rhs_bb)
+            self._branch(e, lhs, end_bb, rhs_bb, taken_is_true=False)
+        lhs_bb = self.b.block
 
         self.b.position_at_end(rhs_bb)
+        self._count_taken(e)
         rhs = self._expr(e.right)
         rhs_end = self.b.block  # rhs may have added blocks of its own
         self.b.branch(end_bb)
@@ -409,10 +596,34 @@ class CodeGen:
         assert e.sym is not None
         args = [self._expr(a) for a in e.args]
         if e.sym.kind is A.SymbolKind.BUILTIN:
-            # C varargs: bool is promoted to int; float is already a double
-            args = [self.b.zext(v, I32) if a.ty is Type.BOOL else v for v, a in zip(args, e.args, strict=True)]
-            return self.b.call(self._printf(), args)
-        return self.b.call(self.functions[e.sym], args)
+            return self._builtin(e, args)
+        if self.opts.probes is not None:
+            self._count(self.opts.probes.call_index[e])
+        attrs = ("alwaysinline",) if e in self.opts.decisions.inline_calls else ()
+        return self.b.call(self.functions[e.sym], args, attrs=attrs)
+
+    def _builtin(self, e: A.Call, args: list[ir.Value]) -> ir.Value:
+        b = self.b
+        match e.callee:
+            case "printf":
+                # C varargs: bool is promoted to int; float is already a double
+                args = [b.zext(v, I32) if a.ty is Type.BOOL else v for v, a in zip(args, e.args, strict=True)]
+                return b.call(self._printf(), args)
+            case "argc":
+                return b.load(self._argc)
+            case "arg":
+                index, count = args[0], b.load(self._argc)
+                bad_bb = b.append_basic_block("arg.bad")
+                ok_bb = b.append_basic_block("arg.ok")
+                # one unsigned compare also rejects negative indices
+                self._cold_branch(b, b.icmp_unsigned(">=", index, count), bad_bb, ok_bb)
+                b.position_at_end(bad_bb)
+                fmt = "runtime error: arg(%d) on line %d, but the program got %d argument(s)\n"
+                b.call(self._error("arg_index", fmt, 3), [index, ir.Constant(I32, e.span.line), count])
+                b.unreachable()
+                b.position_at_end(ok_bb)
+                return b.load(b.gep(b.load(self._argv), [index]))
+        raise AssertionError(f"unhandled builtin {e.callee}")
 
     def _cast(self, v: ir.Value, src: Type, dst: Type) -> ir.Value:
         b = self.b
@@ -435,5 +646,7 @@ class CodeGen:
         raise AssertionError(f"unhandled cast {src} -> {dst}")
 
 
-def generate(program: A.Program, module_name: str, triple: str = "", data_layout: str = "") -> ir.Module:
-    return CodeGen(module_name, triple, data_layout).generate(program)
+def generate(
+    program: A.Program, module_name: str, triple: str = "", data_layout: str = "", options: Options | None = None
+) -> ir.Module:
+    return CodeGen(module_name, triple, data_layout, options).generate(program)

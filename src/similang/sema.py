@@ -13,7 +13,14 @@ from similang.diagnostics import NO_SPAN, Diagnostics, Span
 from similang.types import INT_MAX, INT_MIN, Type, implicitly_converts
 
 # libc symbols the generated code links against; user code can't take them
-RESERVED_NAMES = frozenset({"exit", "fflush", "fprintf", "stderr", "__stderrp", "__acrt_iob_func"})
+RESERVED_NAMES = frozenset({"exit", "fflush", "fprintf", "strtol", "stderr", "__stderrp"})
+
+# name -> (return type, parameter types); printf is variadic and checked separately
+BUILTINS: dict[str, tuple[Type, list[Type]]] = {
+    "printf": (Type.INT, []),
+    "arg": (Type.INT, [Type.INT]),  # the program's i-th integer argument
+    "argc": (Type.INT, []),
+}
 
 ARITHMETIC = {"+", "-", "*", "/", "%"}
 ORDERING = {"<", "<=", ">", ">="}
@@ -82,7 +89,8 @@ class Checker:
 
     def check(self, program: A.Program) -> None:
         self._push()
-        self.scopes[-1]["printf"] = A.Symbol("printf", A.SymbolKind.BUILTIN, Type.INT, NO_SPAN)
+        for name, (ret, params) in BUILTINS.items():
+            self.scopes[-1][name] = A.Symbol(name, A.SymbolKind.BUILTIN, ret, NO_SPAN, params)
 
         # declare every global and function first, so functions can call each
         # other in any order
@@ -338,11 +346,11 @@ class Checker:
         if sym is None:
             self.diags.error(f"undefined function '{e.callee}'", e.span)
             return Type.ERROR
-        if sym.kind is A.SymbolKind.BUILTIN:
+        if sym.kind is A.SymbolKind.BUILTIN and sym.name == "printf":
             e.sym = sym
             self._printf(e)
             return sym.ty
-        if sym.kind is not A.SymbolKind.FUNCTION:
+        if sym.kind not in (A.SymbolKind.FUNCTION, A.SymbolKind.BUILTIN):
             self.diags.error(f"'{e.callee}' is a variable, not a function", e.span)
             return Type.ERROR
         e.sym = sym

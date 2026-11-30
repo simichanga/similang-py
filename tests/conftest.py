@@ -49,10 +49,10 @@ def run(capfd: pytest.CaptureFixture[str]) -> RunFn:
     descriptor level rather than through sys.stdout.
     """
 
-    def _run(source: str, opt: int = 2) -> tuple[int, str]:
-        module = compile_source(source, opt_level=opt)
+    def _run(source: str, opt: int = 2, **options: object) -> tuple[int, str]:
+        module = compile_source(source, opt_level=opt, **options)
         capfd.readouterr()
-        code = run_jit(module, opt)
+        code = run_jit(module, (), opt).exit_code
         return code, capfd.readouterr().out
 
     return _run

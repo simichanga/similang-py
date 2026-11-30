@@ -1,0 +1,29 @@
+// Longest Collatz chain below a limit: branchy integer code.
+fn chain_length(start: int) -> int {
+    let steps: int = 1;
+    let n: int = start;
+    while n != 1 {
+        if n % 2 == 0 {
+            n /= 2;
+        } else {
+            n = 3 * n + 1;
+        }
+        steps++;
+    }
+    return steps;
+}
+
+fn main() -> int {
+    let limit: int = arg(0);
+    let best: int = 1;
+    let best_len: int = 1;
+    for (let i: int = 1; i < limit; i++) {
+        let len: int = chain_length(i);
+        if len > best_len {
+            best = i;
+            best_len = len;
+        }
+    }
+    printf("%d %d\n", best, best_len);
+    return 0;
+}

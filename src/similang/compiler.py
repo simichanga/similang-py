@@ -6,6 +6,9 @@ import ctypes
 import os
 import shutil
 import subprocess
+import sys
+import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -13,10 +16,12 @@ from pathlib import Path
 import llvmlite.binding as llvm
 
 from similang import ast as A
-from similang.codegen import START_FUNCTION, generate
+from similang.codegen import COUNTERS, START_FUNCTION, Options, generate
 from similang.diagnostics import CompileError, Diagnostics
 from similang.lexer import tokenize
 from similang.parser import parse
+from similang.pgo import Decisions, Objective, Pipeline, decide
+from similang.profile import AppliedProfile, ProbeMap, Profile
 from similang.sema import check
 
 
@@ -28,16 +33,39 @@ class Compilation:
     program: A.Program | None = None
 
 
+@dataclass
+class BuildOptions:
+    opt_level: int = 2
+    objective: Objective = Objective.SPEED
+    profile: Profile | None = None
+    pipeline: Pipeline | None = None  # tuned settings; its speed_level overrides opt_level
+    instrument: bool = False
+    native_entry: bool = False
+
+    @property
+    def speed_level(self) -> int:
+        return self.pipeline.speed_level if self.pipeline else self.opt_level
+
+
+@dataclass
+class Build:
+    module: llvm.ModuleRef
+    options: BuildOptions
+    probes: ProbeMap | None = None
+    decisions: Decisions = field(default_factory=Decisions)
+    warnings: list[str] = field(default_factory=list)
+
+
 @cache
 def _init_llvm() -> None:
     llvm.initialize_native_target()
     llvm.initialize_native_asmprinter()
 
 
-def target_machine(opt_level: int = 2) -> llvm.TargetMachine:
+def target_machine(opt_level: int = 2, jit: bool = False) -> llvm.TargetMachine:
     _init_llvm()
     target = llvm.Target.from_triple(llvm.get_process_triple())
-    return target.create_target_machine(opt=opt_level, reloc="pic", codemodel="default")
+    return target.create_target_machine(opt=opt_level, reloc="pic", codemodel="jitdefault" if jit else "small")
 
 
 def frontend(source: str, filename: str = "<input>") -> Compilation:
@@ -54,52 +82,111 @@ def frontend(source: str, filename: str = "<input>") -> Compilation:
     return comp
 
 
-def compile_to_llvm(comp: Compilation, opt_level: int = 2) -> llvm.ModuleRef:
+def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> Build:
     """Generate IR for a checked program, verify it and optimise it."""
+    opts = options or BuildOptions()
     assert comp.program is not None
-    tm = target_machine(opt_level)
-    module_ir = generate(comp.program, Path(comp.filename).stem, tm.triple, str(tm.target_data))
+    build = Build(module=None, options=opts)
+
+    applied = None
+    if opts.profile is not None:
+        applied = AppliedProfile.match(opts.profile, comp.program, comp.source)
+        build.warnings.extend(applied.warnings)
+    use_policy = opts.pipeline is None or opts.pipeline.profile_policy
+    if use_policy:
+        build.decisions = decide(comp.program, applied, opts.objective)
+    if opts.instrument:
+        build.probes = ProbeMap.build(comp.program)
+
+    tm = target_machine(opts.speed_level)
+    cg_opts = Options(
+        native_entry=opts.native_entry,
+        probes=build.probes,
+        profile=applied,
+        decisions=build.decisions,
+    )
+    module_ir = generate(comp.program, Path(comp.filename).stem, tm.triple, str(tm.target_data), cg_opts)
     module = llvm.parse_assembly(str(module_ir))
     module.name = comp.filename
     module.verify()
-    if opt_level > 0:
-        pto = llvm.create_pipeline_tuning_options(speed_level=opt_level)
+    if opts.speed_level > 0:
+        pto = llvm.create_pipeline_tuning_options(speed_level=opts.speed_level)
+        if opts.pipeline is not None:
+            p = opts.pipeline
+            # reading -1 means "the level's default", but writing -1 sets a
+            # literal threshold, so only write a real value
+            if p.inlining_threshold >= 0:
+                pto.inlining_threshold = p.inlining_threshold
+            pto.loop_unrolling = p.loop_unrolling
+            pto.loop_vectorization = p.loop_vectorization
+            pto.slp_vectorization = p.slp_vectorization
+            pto.loop_interleaving = p.loop_interleaving
         pb = llvm.create_pass_builder(tm, pto)
         pb.getModulePassManager().run(module, pb)
         module.verify()
-    return module
+    build.module = module
+    return build
 
 
-def compile_source(source: str, filename: str = "<input>", opt_level: int = 2) -> llvm.ModuleRef:
-    return compile_to_llvm(frontend(source, filename), opt_level)
+def compile_source(source: str, filename: str = "<input>", opt_level: int = 2, **options: object) -> llvm.ModuleRef:
+    comp = frontend(source, filename)
+    return compile_to_llvm(comp, BuildOptions(opt_level=opt_level, **options)).module  # type: ignore[arg-type]
 
 
-def run_jit(module: llvm.ModuleRef, opt_level: int = 2) -> int:
-    """JIT-compile the module in this process and run main; returns its exit code."""
-    # ORC's JITLink handles arm64 Mach-O, where the older MCJIT aborts
-    jit = llvm.create_lljit_compiler(target_machine(opt_level), use_jit_link=True)
-    library = (
+@dataclass
+class RunResult:
+    exit_code: int
+    counters: list[int]
+    elapsed_ns: int  # the call into the program only, not JIT compilation
+
+
+def run_jit(
+    module: llvm.ModuleRef,
+    args: Sequence[int] = (),
+    opt_level: int = 2,
+    counters: int = 0,
+) -> RunResult:
+    """JIT-compile the module in this process and run main.
+
+    For an instrumented module, pass the number of probe counters to read
+    them back after main returns.
+    """
+    # JITLink is needed for arm64 Mach-O, where RuntimeDyld aborts; on ELF it
+    # rejects the hot/cold text sections a profile-guided build produces, so
+    # RuntimeDyld is used there
+    jit = llvm.create_lljit_compiler(target_machine(opt_level, jit=True), use_jit_link=sys.platform == "darwin")
+    builder = (
         llvm.JITLibraryBuilder()
         .add_ir(str(module))
         .add_current_process()  # resolve printf and friends from the C runtime
         .export_symbol(START_FUNCTION)
-        .link(jit, "program")
     )
+    if counters:
+        builder.export_symbol(COUNTERS)
+    library = builder.link(jit, "program")
     try:
-        address = library[START_FUNCTION]
-        if not address:
-            raise RuntimeError("module has no entry point")
-        return int(ctypes.CFUNCTYPE(ctypes.c_int)(address)())
+        entry = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int))(library[START_FUNCTION])
+        argv = (ctypes.c_int * max(len(args), 1))(*args)
+        start = time.perf_counter_ns()
+        code = int(entry(len(args), argv))
+        elapsed = time.perf_counter_ns() - start
+        values = list((ctypes.c_uint64 * counters).from_address(library[COUNTERS])) if counters else []
+        return RunResult(code, values, elapsed)
     finally:
         library.close()
 
 
-def emit_object(module: llvm.ModuleRef, path: Path, opt_level: int = 2) -> None:
-    path.write_bytes(target_machine(opt_level).emit_object(module))
+def emit_object(module: llvm.ModuleRef, opt_level: int = 2) -> bytes:
+    return bytes(target_machine(opt_level).emit_object(module))
 
 
 def emit_assembly(module: llvm.ModuleRef, opt_level: int = 2) -> str:
     return str(target_machine(opt_level).emit_assembly(module))
+
+
+def text_size(obj: bytes) -> int:
+    """Bytes of machine code in an object file."""
+    return sum(s.size() for s in llvm.ObjectFileRef.from_data(obj).sections() if s.is_text())
 
 
 def find_linker() -> str | None:

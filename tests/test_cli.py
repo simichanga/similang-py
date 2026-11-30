@@ -70,3 +70,17 @@ def test_build_native_executable(tmp_path: Path) -> None:
     result = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0
     assert result.stdout == (ROOT / "tests" / "expected" / "fib.out").read_text()
+
+
+@pytest.mark.skipif(find_linker() is None, reason="no C compiler to link with")
+def test_native_executable_parses_arguments(tmp_path: Path) -> None:
+    src = tmp_path / "add.simi"
+    src.write_text("fn main() -> int { return arg(0) + arg(1); }\n")
+    exe = tmp_path / "add"
+    assert similang("build", str(src), "-o", str(exe)).returncode == 0
+    assert subprocess.run([str(exe), "40", "2"], timeout=60).returncode == 42
+    assert subprocess.run([str(exe), "-7", "7"], timeout=60).returncode == 0
+    for bad in ("4x", "", "3000000000"):
+        proc = subprocess.run([str(exe), "1", bad], capture_output=True, text=True, timeout=60)
+        assert proc.returncode == 1
+        assert "argument 2 is not a 32-bit integer" in proc.stderr

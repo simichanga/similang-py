@@ -1,0 +1,29 @@
+// Count points of an n x n grid inside the Mandelbrot set: float code.
+fn inside(cr: float, ci: float, limit: int) -> bool {
+    let zr: float = 0;
+    let zi: float = 0;
+    for (let i: int = 0; i < limit; i++) {
+        let zr2: float = zr * zr;
+        let zi2: float = zi * zi;
+        if zr2 + zi2 > 4 {
+            return false;
+        }
+        zi = 2 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
+    }
+    return true;
+}
+
+fn main() -> int {
+    let n: int = arg(0);
+    let count: int = 0;
+    for (let y: int = 0; y < n; y++) {
+        for (let x: int = 0; x < n; x++) {
+            if inside(-2.0 + 2.5 * x / n, -1.25 + 2.5 * y / n, 256) {
+                count++;
+            }
+        }
+    }
+    printf("%d\n", count);
+    return 0;
+}
