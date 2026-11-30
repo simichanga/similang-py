@@ -1,1 +1,22 @@
-.venv
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+
+# compiler output
+*.o
+*.obj
+*.s
+*.ll
+*.exe
+a.out
