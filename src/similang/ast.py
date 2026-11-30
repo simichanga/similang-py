@@ -1,0 +1,213 @@
+"""Syntax tree.
+
+The parser builds it; the semantic pass then fills in `ty` on every
+expression, resolves every name to its Symbol, and wraps operands that need
+an int -> float conversion in an implicit Cast. Code generation trusts those
+annotations and never re-derives a type.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum, auto
+
+from similang.diagnostics import NO_SPAN, Span
+from similang.types import Type
+
+
+class SymbolKind(Enum):
+    GLOBAL = auto()
+    LOCAL = auto()
+    PARAM = auto()
+    FUNCTION = auto()
+    BUILTIN = auto()
+
+
+@dataclass(eq=False, slots=True)
+class Symbol:
+    name: str
+    kind: SymbolKind
+    ty: Type
+    span: Span
+    params: list[Type] = field(default_factory=list)
+
+    @property
+    def is_variable(self) -> bool:
+        return self.kind in (SymbolKind.GLOBAL, SymbolKind.LOCAL, SymbolKind.PARAM)
+
+
+# ---- expressions ----
+
+
+@dataclass(eq=False)
+class Expr:
+    span: Span
+    ty: Type = field(default=Type.ERROR, init=False, kw_only=True)
+
+
+@dataclass(eq=False)
+class IntLit(Expr):
+    value: int
+
+
+@dataclass(eq=False)
+class FloatLit(Expr):
+    value: float
+
+
+@dataclass(eq=False)
+class BoolLit(Expr):
+    value: bool
+
+
+@dataclass(eq=False)
+class StrLit(Expr):
+    value: str
+
+
+@dataclass(eq=False)
+class Name(Expr):
+    name: str
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
+class Unary(Expr):
+    op: str  # "-" or "!"
+    operand: Expr
+
+
+@dataclass(eq=False)
+class Binary(Expr):
+    op: str  # arithmetic, comparison, "&&" or "||"
+    left: Expr
+    right: Expr
+
+
+@dataclass(eq=False)
+class Call(Expr):
+    callee: str
+    args: list[Expr]
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
+class Cast(Expr):
+    target: Type
+    operand: Expr
+    implicit: bool = False
+
+
+@dataclass(eq=False)
+class IncDec(Expr):
+    """x++ / x--: yields the old value, like C."""
+
+    op: str
+    target: Name
+
+
+# ---- statements ----
+
+
+@dataclass(eq=False)
+class Stmt:
+    span: Span
+
+
+@dataclass(eq=False)
+class Block(Stmt):
+    body: list[Stmt]
+
+
+@dataclass(eq=False)
+class Let(Stmt):
+    name: str
+    declared: Type
+    init: Expr
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
+class Assign(Stmt):
+    target: Name
+    op: str  # "=", "+=", "-=", "*=", "/=", "%="
+    value: Expr
+
+
+@dataclass(eq=False)
+class ExprStmt(Stmt):
+    expr: Expr
+
+
+@dataclass(eq=False)
+class If(Stmt):
+    cond: Expr
+    then: Block
+    otherwise: Block | If | None
+
+
+@dataclass(eq=False)
+class While(Stmt):
+    cond: Expr
+    body: Block
+
+
+@dataclass(eq=False)
+class For(Stmt):
+    init: Let | Assign | ExprStmt | None
+    cond: Expr | None
+    step: Assign | ExprStmt | None
+    body: Block
+
+
+@dataclass(eq=False)
+class Break(Stmt):
+    pass
+
+
+@dataclass(eq=False)
+class Continue(Stmt):
+    pass
+
+
+@dataclass(eq=False)
+class Return(Stmt):
+    value: Expr | None
+
+
+# ---- top level ----
+
+
+@dataclass(eq=False)
+class Param:
+    name: str
+    ty: Type
+    span: Span
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
+class Function:
+    name: str
+    params: list[Param]
+    ret: Type
+    body: Block
+    span: Span
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+Item = Function | Let
+
+
+@dataclass(eq=False)
+class Program:
+    items: list[Item]
+    span: Span = NO_SPAN
+
+    @property
+    def functions(self) -> list[Function]:
+        return [i for i in self.items if isinstance(i, Function)]
+
+    @property
+    def globals(self) -> list[Let]:
+        return [i for i in self.items if isinstance(i, Let)]

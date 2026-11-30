@@ -1,0 +1,14 @@
+// naive recursion on purpose: it's a benchmark for calls
+fn fib(n: int) -> int {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() -> int {
+    for (let i: int = 0; i <= 30; i += 5) {
+        printf("fib(%d) = %d\n", i, fib(i));
+    }
+    return 0;
+}

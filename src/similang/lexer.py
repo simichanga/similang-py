@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+from similang.diagnostics import Diagnostics, Span
+from similang.tokens import KEYWORDS, OPERATORS, TYPE_NAMES, T, Token
+
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"'}
+
+
+def _is_ident_start(ch: str) -> bool:
+    return ch == "_" or ("a" <= ch <= "z") or ("A" <= ch <= "Z")
+
+
+def _is_ident_char(ch: str) -> bool:
+    return _is_ident_start(ch) or ch.isdigit()
+
+
+class Lexer:
+    def __init__(self, source: str, diags: Diagnostics) -> None:
+        self.src = source
+        self.diags = diags
+        self.i = 0
+        self.line = 1
+        self.line_start = 0
+
+    def tokenize(self) -> list[Token]:
+        tokens = []
+        while True:
+            tok = self._next()
+            tokens.append(tok)
+            if tok.kind is T.EOF:
+                return tokens
+
+    def _span(self, at: int | None = None) -> Span:
+        pos = self.i if at is None else at
+        return Span(self.line, pos - self.line_start + 1)
+
+    def _peek(self, ahead: int = 0) -> str:
+        j = self.i + ahead
+        return self.src[j] if j < len(self.src) else ""
+
+    def _advance(self) -> str:
+        ch = self.src[self.i]
+        self.i += 1
+        if ch == "\n":
+            self.line += 1
+            self.line_start = self.i
+        return ch
+
+    def _skip_trivia(self) -> None:
+        while self.i < len(self.src):
+            ch = self._peek()
+            if ch in " \t\r\n":
+                self._advance()
+            elif ch == "/" and self._peek(1) == "/":
+                while self.i < len(self.src) and self._peek() != "\n":
+                    self._advance()
+            elif ch == "/" and self._peek(1) == "*":
+                start = self._span()
+                self._advance()
+                self._advance()
+                while self.i < len(self.src) and not (self._peek() == "*" and self._peek(1) == "/"):
+                    self._advance()
+                if self.i >= len(self.src):
+                    self.diags.error("unterminated block comment", start)
+                    return
+                self._advance()
+                self._advance()
+            else:
+                return
+
+    def _next(self) -> Token:
+        self._skip_trivia()
+        span = self._span()
+        if self.i >= len(self.src):
+            return Token(T.EOF, "", span)
+
+        ch = self._peek()
+        if _is_ident_start(ch):
+            return self._identifier(span)
+        if ch.isdigit():
+            return self._number(span)
+        if ch == '"':
+            return self._string(span)
+        for text, kind in OPERATORS:
+            if self.src.startswith(text, self.i):
+                self.i += len(text)
+                return Token(kind, text, span)
+
+        self._advance()
+        self.diags.error(f"unexpected character {ch!r}", span)
+        return self._next()
+
+    def _identifier(self, span: Span) -> Token:
+        start = self.i
+        while _is_ident_char(self._peek()):
+            self._advance()
+        text = self.src[start : self.i]
+        if text in TYPE_NAMES:
+            return Token(T.TYPE, text, span)
+        return Token(KEYWORDS.get(text, T.IDENT), text, span)
+
+    def _number(self, span: Span) -> Token:
+        start = self.i
+        is_float = False
+        while self._peek().isdigit():
+            self._advance()
+        if self._peek() == "." and self._peek(1).isdigit():
+            is_float = True
+            self._advance()
+            while self._peek().isdigit():
+                self._advance()
+        if self._peek() in ("e", "E"):
+            sign = 1 if self._peek(1) in ("+", "-") else 0
+            if self._peek(1 + sign).isdigit():
+                is_float = True
+                for _ in range(1 + sign):
+                    self._advance()
+                while self._peek().isdigit():
+                    self._advance()
+        text = self.src[start : self.i]
+        if _is_ident_start(self._peek()):
+            self.diags.error(f"invalid suffix on number {text!r}", self._span())
+        if is_float:
+            return Token(T.FLOAT, text, span, float(text))
+        return Token(T.INT, text, span, int(text))
+
+    def _string(self, span: Span) -> Token:
+        start = self.i
+        self._advance()
+        out: list[str] = []
+        while True:
+            ch = self._peek()
+            if ch == "" or ch == "\n":
+                self.diags.error("unterminated string literal", span)
+                break
+            self._advance()
+            if ch == '"':
+                break
+            if ch == "\\":
+                esc_span = self._span(self.i - 1)
+                esc = self._peek()
+                if esc in ESCAPES:
+                    self._advance()
+                    out.append(ESCAPES[esc])
+                else:
+                    self.diags.error(f"unknown escape sequence '\\{esc}'", esc_span)
+                continue
+            out.append(ch)
+        return Token(T.STRING, self.src[start : self.i], span, "".join(out))
+
+
+def tokenize(source: str, diags: Diagnostics) -> list[Token]:
+    return Lexer(source, diags).tokenize()

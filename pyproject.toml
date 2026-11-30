@@ -1,11 +1,55 @@
-[tool.poetry]
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
 name = "similang"
-version = "0.1.0"
-description = "Similang compiler (refactor)"
+version = "0.2.0"
+description = "A small statically typed language compiled to native code through LLVM"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Sebastian Siminischi" }]
+requires-python = ">=3.10"
+dependencies = ["llvmlite>=0.45"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Compilers",
+]
 
-[tool.poetry.dependencies]
-python = ">=3.12"
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff==0.17.6", "mypy==2.4.1"]
 
-[tool.poetry.dev-dependencies]
-pytest = "^7.0"
-llvmlite = "^0.43"
+[project.scripts]
+similang = "similang.cli:main"
+
+[project.urls]
+Repository = "https://github.com/simichanga/similang-py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/similang"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["llvmlite", "llvmlite.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.isort]
+known-local-folder = ["conftest"]

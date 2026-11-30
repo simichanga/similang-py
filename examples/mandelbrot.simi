@@ -1,0 +1,47 @@
+// ASCII Mandelbrot set
+let max_iter: int = 200;
+
+fn escape_time(cr: float, ci: float) -> int {
+    let zr: float = 0;
+    let zi: float = 0;
+    for (let i: int = 0; i < max_iter; i++) {
+        let zr2: float = zr * zr;
+        let zi2: float = zi * zi;
+        if zr2 + zi2 > 4 {
+            return i;
+        }
+        zi = 2 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
+    }
+    return max_iter;
+}
+
+fn shade(iterations: int) {
+    if iterations == max_iter {
+        printf("@");
+    } else if iterations > 30 {
+        printf("%%");
+    } else if iterations > 15 {
+        printf("*");
+    } else if iterations > 8 {
+        printf("+");
+    } else if iterations > 5 {
+        printf(":");
+    } else if iterations > 3 {
+        printf(".");
+    } else {
+        printf(" ");
+    }
+}
+
+fn main() -> int {
+    let rows: int = 24;
+    let cols: int = 72;
+    for (let y: int = 0; y < rows; y++) {
+        for (let x: int = 0; x < cols; x++) {
+            shade(escape_time(-2.2 + 3.2 * x / cols, -1.2 + 2.4 * y / rows));
+        }
+        printf("\n");
+    }
+    return 0;
+}

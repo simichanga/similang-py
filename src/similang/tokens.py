@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum, auto
+
+from similang.diagnostics import Span
+
+
+class T(Enum):
+    EOF = auto()
+
+    IDENT = auto()
+    INT = auto()
+    FLOAT = auto()
+    STRING = auto()
+
+    PLUS = auto()
+    MINUS = auto()
+    STAR = auto()
+    SLASH = auto()
+    PERCENT = auto()
+
+    ASSIGN = auto()
+    PLUS_ASSIGN = auto()
+    MINUS_ASSIGN = auto()
+    STAR_ASSIGN = auto()
+    SLASH_ASSIGN = auto()
+    PERCENT_ASSIGN = auto()
+
+    EQ = auto()
+    NE = auto()
+    LT = auto()
+    LE = auto()
+    GT = auto()
+    GE = auto()
+
+    AND = auto()
+    OR = auto()
+    BANG = auto()
+    PLUS_PLUS = auto()
+    MINUS_MINUS = auto()
+
+    COLON = auto()
+    COMMA = auto()
+    SEMICOLON = auto()
+    ARROW = auto()
+    LPAREN = auto()
+    RPAREN = auto()
+    LBRACE = auto()
+    RBRACE = auto()
+
+    LET = auto()
+    FN = auto()
+    RETURN = auto()
+    IF = auto()
+    ELSE = auto()
+    WHILE = auto()
+    FOR = auto()
+    BREAK = auto()
+    CONTINUE = auto()
+    TRUE = auto()
+    FALSE = auto()
+
+    TYPE = auto()
+
+
+KEYWORDS: dict[str, T] = {
+    "let": T.LET,
+    "fn": T.FN,
+    "return": T.RETURN,
+    "if": T.IF,
+    "else": T.ELSE,
+    "while": T.WHILE,
+    "for": T.FOR,
+    "break": T.BREAK,
+    "continue": T.CONTINUE,
+    "true": T.TRUE,
+    "false": T.FALSE,
+}
+
+TYPE_NAMES = frozenset({"int", "float", "bool", "str", "void"})
+
+# longest match first, so "+=" wins over "+"
+OPERATORS: list[tuple[str, T]] = sorted(
+    [
+        ("+", T.PLUS),
+        ("-", T.MINUS),
+        ("*", T.STAR),
+        ("/", T.SLASH),
+        ("%", T.PERCENT),
+        ("=", T.ASSIGN),
+        ("+=", T.PLUS_ASSIGN),
+        ("-=", T.MINUS_ASSIGN),
+        ("*=", T.STAR_ASSIGN),
+        ("/=", T.SLASH_ASSIGN),
+        ("%=", T.PERCENT_ASSIGN),
+        ("==", T.EQ),
+        ("!=", T.NE),
+        ("<", T.LT),
+        ("<=", T.LE),
+        (">", T.GT),
+        (">=", T.GE),
+        ("&&", T.AND),
+        ("||", T.OR),
+        ("!", T.BANG),
+        ("++", T.PLUS_PLUS),
+        ("--", T.MINUS_MINUS),
+        (":", T.COLON),
+        (",", T.COMMA),
+        (";", T.SEMICOLON),
+        ("->", T.ARROW),
+        ("(", T.LPAREN),
+        (")", T.RPAREN),
+        ("{", T.LBRACE),
+        ("}", T.RBRACE),
+    ],
+    key=lambda op: -len(op[0]),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    kind: T
+    text: str
+    span: Span
+    value: int | float | str | None = None
+
+    def describe(self) -> str:
+        if self.kind is T.EOF:
+            return "end of file"
+        return repr(self.text)
