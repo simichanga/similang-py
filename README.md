@@ -130,7 +130,7 @@ source --lexer--> tokens --parser--> AST --sema--> typed AST --codegen--> LLVM I
                                                                              |
                                           LLVM -O2 pipeline (new pass manager)
                                                                              |
-                                          MCJIT (run)  or  object file + cc (build)
+                                          ORC JIT (run)  or  object file + cc (build)
 ```
 
 | Module | Role |

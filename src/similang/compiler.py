@@ -76,15 +76,22 @@ def compile_source(source: str, filename: str = "<input>", opt_level: int = 2) -
 
 def run_jit(module: llvm.ModuleRef, opt_level: int = 2) -> int:
     """JIT-compile the module in this process and run main; returns its exit code."""
-    tm = target_machine(opt_level)
-    engine = llvm.create_mcjit_compiler(module, tm)
-    engine.finalize_object()
-    engine.run_static_constructors()
-    address = engine.get_function_address(START_FUNCTION)
-    if not address:
-        raise RuntimeError("module has no entry point")
-    entry = ctypes.CFUNCTYPE(ctypes.c_int)(address)
-    return int(entry())
+    # ORC's JITLink handles arm64 Mach-O, where the older MCJIT aborts
+    jit = llvm.create_lljit_compiler(target_machine(opt_level), use_jit_link=True)
+    library = (
+        llvm.JITLibraryBuilder()
+        .add_ir(str(module))
+        .add_current_process()  # resolve printf and friends from the C runtime
+        .export_symbol(START_FUNCTION)
+        .link(jit, "program")
+    )
+    try:
+        address = library[START_FUNCTION]
+        if not address:
+            raise RuntimeError("module has no entry point")
+        return int(ctypes.CFUNCTYPE(ctypes.c_int)(address)())
+    finally:
+        library.close()
 
 
 def emit_object(module: llvm.ModuleRef, path: Path, opt_level: int = 2) -> None:
