@@ -126,7 +126,34 @@ class ArrayRepeat(Expr):
     count: int
 
 
-Place = Name | Index  # what can be assigned to
+@dataclass(eq=False)
+class FieldAccess(Expr):
+    """obj.name: a field of a struct value."""
+
+    obj: Expr
+    name: str
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
+class FieldInit:
+    name: str
+    value: Expr
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
+class StructLit(Expr):
+    """Point { x: 1, y: 2 }: every field exactly once, in any order."""
+
+    name: str
+    fields: list[FieldInit]
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    decl: StructDecl | None = field(default=None, kw_only=True)
+
+
+Place = Name | Index | FieldAccess  # what can be assigned to
 
 
 @dataclass(eq=False)
@@ -241,7 +268,30 @@ class Function:
     sym: Symbol | None = field(default=None, kw_only=True)
 
 
-Item = Function | Let
+@dataclass(eq=False)
+class FieldDecl:
+    name: str
+    ty: Ty
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    type_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
+class StructDecl:
+    name: str
+    fields: list[FieldDecl]
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+
+    def field(self, name: str) -> FieldDecl | None:
+        return next((f for f in self.fields if f.name == name), None)
+
+    def index(self, name: str) -> int:
+        return next(i for i, f in enumerate(self.fields) if f.name == name)
+
+
+Item = Function | Let | StructDecl
 
 
 @dataclass(eq=False)
@@ -256,3 +306,7 @@ class Program:
     @property
     def globals(self) -> list[Let]:
         return [i for i in self.items if isinstance(i, Let)]
+
+    @property
+    def structs(self) -> list[StructDecl]:
+        return [i for i in self.items if isinstance(i, StructDecl)]

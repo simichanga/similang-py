@@ -86,8 +86,12 @@ Each phase lands green in CI before the next one starts.
    families, `as` conversions, `print`/`println`, bitwise operators and radix literals (all done). The Python reference model
    used by the differential tests grows first: unsigned division and
    remainder, comparisons, widening and narrowing casts.
-3. **Data and memory.** Structs, enums with `match`, pointers, references and
-   the heap, with the safety checker as its own pass.
+3. **Data and memory.** Structs (first slice done: declarations, literals, nesting,
+   field read and write, by-value copies), enums with `match`, pointers, references and
+   the heap, with the safety checker as its own pass. Structs are nominal types; their
+   fields live in a struct table beside the checker and the code generator rather than in
+   the type, so a type can later refer to itself through a pointer. Still to come for
+   structs: array fields, arrays of structs, struct globals and `==`.
 4. **Modules and interop.** `import`, visibility with `pub`, `extern "C"` and
    inline assembly. Extern signatures are limited to scalars and pointers
    until struct passing by value is lowered per platform ABI.

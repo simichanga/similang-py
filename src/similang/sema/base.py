@@ -13,11 +13,21 @@ def known(span: Span, fallback: Span) -> Span:
     return span if span.line > 0 else fallback
 
 
+def place_root(e: A.Expr) -> A.Name | None:
+    """The variable a place such as `a`, `a[i]` or `p.q.x` ultimately belongs to, if there is one."""
+    while isinstance(e, A.FieldAccess):
+        e = e.obj
+    if isinstance(e, A.Index):
+        return e.array
+    return e if isinstance(e, A.Name) else None
+
+
 class CheckerBase:
     def __init__(self, diags: Diagnostics) -> None:
         self.diags = diags
         self.scopes = Scopes(diags)
         self.function: A.Function | None = None
+        self.structs: dict[str, A.StructDecl] = {}
         self.loop_depth = 0
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:
@@ -36,6 +46,9 @@ class CheckerBase:
         raise NotImplementedError
 
     def _default(self, expr: A.Expr) -> Ty:
+        raise NotImplementedError
+
+    def _resolve(self, ty: Ty, span: Span) -> Ty:
         raise NotImplementedError
 
     def _apply(self, expr: A.Expr, target: Type) -> None:

@@ -25,7 +25,7 @@ from similang.codegen.consts import (
     ArrayStorage,
     llvm_type,
 )
-from similang.types import ArrayType, Ty, Type, int_range
+from similang.types import ArrayType, StructType, Ty, Type, int_range
 
 F32_MAX = 3.4028234663852886e38
 F32_EPSILON = 2.0**-23
@@ -102,6 +102,10 @@ class ExprMixin(CodeGenBase):
                 return self.b.load(self._slot(e.sym), name=e.name)
             case A.Index():
                 return self.b.load(self._element_ptr(e))
+            case A.FieldAccess():
+                return self._field_value(e)
+            case A.StructLit():
+                return self._struct_literal(e)
             case A.Unary():
                 v = self._expr(e.operand)
                 if e.op in ("!", "~"):
@@ -125,6 +129,24 @@ class ExprMixin(CodeGenBase):
                 self.b.store(self._arith(op, ty, old, one, e.span.line), slot)
                 return old
         raise AssertionError(f"unhandled expression {type(e).__name__}")
+
+    def _field_value(self, e: A.FieldAccess) -> ir.Value:
+        """Read a field: straight from memory if the struct is a variable, else out of the value."""
+        obj = e.obj
+        while isinstance(obj, A.FieldAccess):
+            obj = obj.obj
+        if isinstance(obj, A.Name):
+            return self.b.load(self._place_ptr(e))
+        assert isinstance(e.obj.ty, StructType)
+        return self.b.extract_value(self._expr(e.obj), self.struct_decls[e.obj.ty.name].index(e.name))
+
+    def _struct_literal(self, e: A.StructLit) -> ir.Value:
+        assert e.decl is not None
+        values = {init.name: self._expr(init.value) for init in e.fields}  # evaluated as written
+        agg: ir.Value = ir.Constant(self._lltype(StructType(e.decl.name)), ir.Undefined)
+        for i, f in enumerate(e.decl.fields):
+            agg = self.b.insert_value(agg, values[f.name], i)
+        return agg
 
     def _binary(self, e: A.Binary) -> ir.Value:
         if e.op in ("&&", "||"):

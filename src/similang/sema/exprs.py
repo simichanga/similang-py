@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import UNTIL_EOL, Diagnostic, Span
-from similang.sema.base import CheckerBase, known
+from similang.sema.base import CheckerBase, known, place_root
 from similang.sema.format import check_printf
 from similang.sema.names import similar_name
 from similang.sema.printing import check_print
 from similang.types import (
     STORABLE,
     ArrayType,
+    StructType,
     Ty,
     Type,
     implicitly_converts,
@@ -163,6 +164,15 @@ class ExprMixin(CheckerBase):
         if isinstance(place, A.Index):
             place.ty = self._index(place)
             return place.ty
+        if isinstance(place, A.FieldAccess):
+            place.ty = self._field(place)
+            root = place_root(place)
+            if place.ty is not Type.ERROR and root is None:
+                self.error("E0233", "can't assign to a field of a temporary value", place.span).primary(
+                    "this value isn't stored anywhere"
+                ).help("store the value in a variable first, then assign to its field")
+                return Type.ERROR
+            return place.ty
         ty = self._variable(place)
         if isinstance(ty, ArrayType):
             self.error(
@@ -170,6 +180,66 @@ class ExprMixin(CheckerBase):
             ).primary("this is a whole array").help(f"assign element by element: {place.name}[0] = ...")
             return Type.ERROR
         return ty
+
+    def _field(self, e: A.FieldAccess) -> Ty:
+        obj = self._expr(e.obj)
+        if obj is Type.ERROR:
+            return Type.ERROR
+        if not isinstance(obj, StructType):
+            self.error("E0232", f"{obj} has no fields", e.name_span).primary(f"'{e.name}' isn't a field").secondary(
+                e.obj.span, f"this is {obj}"
+            ).help("only structs have fields")
+            return Type.ERROR
+        decl = self.structs[obj.name]
+        found = decl.field(e.name)
+        if found is None:
+            diag = self.error("E0232", f"struct '{obj.name}' has no field '{e.name}'", e.name_span)
+            diag.primary("no such field").secondary(known(decl.name_span, decl.span), f"'{obj.name}' is declared here")
+            near = similar_name(e.name, [f.name for f in decl.fields])
+            if near:
+                diag.suggest(e.name_span, near, f"a field with a similar name exists: '{near}'")
+            else:
+                diag.help(f"the fields of {obj.name} are {', '.join(f.name for f in decl.fields) or '(none)'}")
+            return Type.ERROR
+        return found.ty
+
+    def _struct_lit(self, e: A.StructLit) -> Ty:
+        decl = self.structs.get(e.name)
+        for init in e.fields:
+            self._expr(init.value)
+        if decl is None:
+            self._resolve(StructType(e.name), e.name_span)
+            return Type.ERROR
+        e.decl = decl
+        given: dict[str, A.FieldInit] = {}
+        for init in e.fields:
+            field = decl.field(init.name)
+            if init.name in given:
+                self.error("E0231", f"field '{init.name}' is given twice", init.name_span).primary(
+                    "given a second time"
+                ).secondary(given[init.name].name_span, "first given here")
+                continue
+            given[init.name] = init
+            if field is None:
+                diag = self.error("E0231", f"struct '{decl.name}' has no field '{init.name}'", init.name_span)
+                diag.primary("no such field").secondary(
+                    known(decl.name_span, decl.span), f"'{decl.name}' is declared here"
+                )
+                near = similar_name(init.name, [f.name for f in decl.fields])
+                if near:
+                    diag.suggest(init.name_span, near, f"a field with a similar name exists: '{near}'")
+                continue
+            because = (known(field.name_span, field.span), "field declared here")
+            init.value = self._coerce(init.value, field.ty, f"field '{field.name}'", because)
+        missing = [f.name for f in decl.fields if f.name not in given]
+        if missing:
+            names = ", ".join(f"'{n}'" for n in missing)
+            self.error("E0231", f"missing field(s) {names} in the {decl.name} literal", e.span).primary(
+                f"needs {names}"
+            ).secondary(known(decl.name_span, decl.span), f"'{decl.name}' is declared here").help(
+                "every field must be given a value: " + ", ".join(f"{n}: ..." for n in missing)
+            )
+        return StructType(decl.name)
 
     def _index(self, e: A.Index) -> Ty:
         arr = self._variable(e.array)
@@ -237,6 +307,10 @@ class ExprMixin(CheckerBase):
                 return ty
             case A.Index():
                 return self._index(e)
+            case A.FieldAccess():
+                return self._field(e)
+            case A.StructLit():
+                return self._struct_lit(e)
             case A.TypeConst():
                 return self._type_const(e)
             case A.ArrayLit() | A.ArrayRepeat():

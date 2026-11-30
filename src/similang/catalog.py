@@ -54,6 +54,14 @@ Every function states what it returns, even when that is nothing:
     fn double(x: int) -> int { return x * 2; }
 
 Write `-> void` for a function that returns nothing.""",
+    "E0106": """similang has no methods.
+
+Values don't carry functions, so there is no `value.method()`. Call a free function and pass
+the value as an argument:
+
+    let n: int = length(point);     // not point.length()
+
+Structs hold data; the functions that work on them are ordinary functions.""",
     "E0200": """A variable name isn't defined here.
 
 Declare it before use with `let name: type = value;`, or check the spelling. The
@@ -124,6 +132,44 @@ amount must be smaller than the number of bits:
 
 A shift amount that is only known at run time is checked when the program runs, and
 reports the line if it is out of range.""",
+    "E0227": """A type name that doesn't exist.
+
+A type is one of the numeric types, `bool`, `str`, or a struct declared in the file:
+
+    struct Point { x: i32, y: i32 }
+    let p: Point = Point { x: 1, y: 2 };
+
+Check the spelling, and that the struct is declared with `struct Name { ... }`.""",
+    "E0228": """A global can't be a struct yet.
+
+Globals are set up before the program starts, from literals. Declare the struct variable
+inside a function instead.""",
+    "E0229": """A name is defined twice.
+
+A struct, or a field within a struct, can only be declared once:
+
+    struct Point { x: i32, x: i32 }     // error: two fields called x""",
+    "E0230": """A struct contains itself.
+
+    struct Node { next: Node }          // error: no finite size
+
+A struct that holds itself would be infinitely large. Self-reference needs a pointer, which
+similang doesn't have yet.""",
+    "E0231": """A struct literal doesn't match its struct.
+
+Give every field exactly once, in any order, with a value of the field's type:
+
+    struct Point { x: i32, y: i32 }
+    let p: Point = Point { y: 2, x: 1 };""",
+    "E0232": """A field access that doesn't work.
+
+`value.name` needs a struct value with a field of that name. Numbers, bools and strings have
+no fields, and a struct's fields are exactly the ones in its declaration.""",
+    "E0233": """Assigning to a field of a temporary value.
+
+    make().x = 1;       // the struct returned by make() isn't stored anywhere
+
+Store the value in a variable first, then assign to the variable's field.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

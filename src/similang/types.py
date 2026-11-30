@@ -116,7 +116,22 @@ class ArrayType:
     is_literal = False
 
 
-Ty = Type | ArrayType
+@dataclass(frozen=True)
+class StructType:
+    """A struct declared by the program. Types are nominal: two structs are the
+    same type only if they are the same declaration, whatever their fields.
+    The fields live in the struct table (see sema and codegen), not here."""
+
+    name: str
+
+    def __str__(self) -> str:
+        return self.name
+
+    is_numeric = False
+    is_literal = False
+
+
+Ty = Type | ArrayType | StructType
 
 INT_MIN = -(2**31)
 INT_MAX = 2**31 - 1

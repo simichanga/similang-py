@@ -11,12 +11,14 @@ can underline exactly what is wrong.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import NoReturn
 
 from similang import ast as A
 from similang.diagnostics import Diagnostics, Span
 from similang.tokens import T, Token
-from similang.types import ArrayType, Ty, Type, type_from_name
+from similang.types import ArrayType, StructType, Ty, Type, type_from_name
 
 # binding power of each infix operator; higher binds tighter
 INFIX: dict[T, int] = {
@@ -63,7 +65,7 @@ STATEMENT_STARTS = {T.LET, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, 
 # punctuation that is safe to suggest adding when it is missing
 INSERTABLE = {T.SEMICOLON: ";", T.RPAREN: ")", T.RBRACKET: "]", T.RBRACE: "}"}
 
-TYPE_HELP = "the types are int, float, bool, str and void, and arrays such as [int; 8]"
+TYPE_HELP = "the types are int, float, bool, str and void, arrays such as [int; 8], and the structs you declare"
 
 
 class ParseError(Exception):
@@ -75,6 +77,8 @@ class Parser:
         self.toks = tokens
         self.pos = 0
         self.diags = diags
+        # true while parsing an if/while condition, where `x {` starts the block, not a struct literal
+        self.no_struct = False
 
     # ---- token helpers ----
 
@@ -143,7 +147,7 @@ class Parser:
     def _sync_item(self) -> None:
         depth = 0
         while not self._at(T.EOF):
-            if depth == 0 and self._at(T.FN, T.LET):
+            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT):
                 return
             if self._at(T.LBRACE):
                 depth += 1
@@ -162,12 +166,17 @@ class Parser:
                     items.append(self._function())
                 elif self._at(T.LET):
                     items.append(self._let())
+                elif self._at(T.STRUCT):
+                    items.append(self._struct())
                 else:
                     self._fail(
-                        f"expected 'fn' or 'let' at top level, found {self.tok.describe()}",
+                        f"expected 'fn', 'struct' or 'let' at top level, found {self.tok.describe()}",
                         code="E0101",
-                        label="expected a function or a global",
-                        help="top-level code is either 'fn name(...) -> T { ... }' or 'let name: T = value;'",
+                        label="expected a function, struct or global",
+                        help=(
+                            "top-level code is 'fn name(...) -> T { ... }', 'struct Name { field: T }' "
+                            "or 'let name: T = value;'"
+                        ),
                     )
             except ParseError:
                 if self.pos == start:
@@ -188,12 +197,42 @@ class Parser:
             return ArrayType(type_from_name(elem_tok.text), length)
         if self._at(T.TYPE):
             return type_from_name(self._advance().text)
+        if self._at(T.IDENT):
+            return StructType(self._advance().text)  # whether it exists is for the checker to say
         self._fail(f"expected a type, found {self.tok.describe()}", label="expected a type", help=TYPE_HELP)
 
     def _type_and_span(self) -> tuple[Ty, Span]:
         first = self.tok.span
         ty = self._type()
         return ty, first.to(self.prev.span)
+
+    @contextmanager
+    def _struct_literals(self, allowed: bool) -> Iterator[None]:
+        old, self.no_struct = self.no_struct, not allowed
+        try:
+            yield
+        finally:
+            self.no_struct = old
+
+    def _condition(self) -> A.Expr:
+        """The condition of an if or while: a struct literal here would swallow the block's brace."""
+        with self._struct_literals(False):
+            return self._expression()
+
+    def _struct(self) -> A.StructDecl:
+        start = self._expect(T.STRUCT, "'struct'")
+        name = self._expect(T.IDENT, "a struct name")
+        self._expect(T.LBRACE, "'{' after the struct name")
+        fields: list[A.FieldDecl] = []
+        while not self._at(T.RBRACE, T.EOF):
+            fname = self._expect(T.IDENT, "a field name")
+            self._expect(T.COLON, "':' after the field name")
+            ty, ty_span = self._type_and_span()
+            fields.append(A.FieldDecl(fname.text, ty, fname.span.to(ty_span), name_span=fname.span, type_span=ty_span))
+            if not self._accept(T.COMMA):
+                break
+        end = self._expect(T.RBRACE, "'}' at the end of the struct")
+        return A.StructDecl(name.text, fields, start.span.to(end.span), name_span=name.span)
 
     def _function(self) -> A.Function:
         start = self._expect(T.FN, "'fn'")
@@ -242,7 +281,7 @@ class Parser:
                 return self._if()
             case T.WHILE:
                 start = self._advance()
-                cond = self._expression()
+                cond = self._condition()
                 return A.While(start.span, cond, self._block())
             case T.FOR:
                 return self._for()
@@ -282,20 +321,20 @@ class Parser:
         expr = self._expression()
         if self.tok.kind in ASSIGN_OPS:
             op_tok = self._advance()
-            if not isinstance(expr, A.Name | A.Index):
+            if not isinstance(expr, A.Name | A.Index | A.FieldAccess):
                 self._fail(
-                    "left side of an assignment must be a variable or an array element",
+                    "left side of an assignment must be a variable, an array element or a field",
                     expr.span,
                     code="E0102",
                     label="can't assign to this",
-                    help="the left side must be a variable or an array element, like x or a[i]",
+                    help="the left side must be a variable, an array element or a field, like x, a[i] or p.x",
                 )
             return A.Assign(expr.span, expr, ASSIGN_OPS[op_tok.kind], self._expression())
         return A.ExprStmt(expr.span, expr)
 
     def _if(self) -> A.If:
         start = self._expect(T.IF, "'if'")
-        cond = self._expression()
+        cond = self._condition()
         then = self._block()
         otherwise: A.Block | A.If | None = None
         if self._accept(T.ELSE):
@@ -357,8 +396,20 @@ class Parser:
         return self._postfix(self._primary())
 
     def _postfix(self, expr: A.Expr) -> A.Expr:
-        while self._at(T.PLUS_PLUS, T.MINUS_MINUS, T.LBRACKET):
+        while self._at(T.PLUS_PLUS, T.MINUS_MINUS, T.LBRACKET, T.DOT):
             op = self._advance()
+            if op.kind is T.DOT:
+                name = self._expect(T.IDENT, "a field name after '.'")
+                if self._at(T.LPAREN):
+                    self._fail(
+                        "similang has no methods",
+                        name.span.to(self.tok.span),
+                        code="E0106",
+                        label="not a method call",
+                        help=f"call a function with the value as an argument: {name.text}(...)",
+                    )
+                expr = A.FieldAccess(expr.span.to(name.span), expr, name.text, name_span=name.span)
+                continue
             if op.kind is T.LBRACKET:
                 if not isinstance(expr, A.Name):
                     self._fail(
@@ -368,17 +419,18 @@ class Parser:
                         label="not an array variable",
                         help="index an array variable directly, like a[i]; copy the value into a variable first",
                     )
-                index = self._expression()
+                with self._struct_literals(True):
+                    index = self._expression()
                 close = self._expect(T.RBRACKET, "']'")
                 expr = A.Index(expr.span.to(close.span), expr, index)
                 continue
-            if not isinstance(expr, A.Name | A.Index):
+            if not isinstance(expr, A.Name | A.Index | A.FieldAccess):
                 self._fail(
-                    f"'{op.text}' needs a variable or an array element",
+                    f"'{op.text}' needs a variable, an array element or a field",
                     expr.span.to(op.span),
                     code="E0103",
                     label=f"can't apply '{op.text}' here",
-                    help=f"'{op.text}' works on a variable or an array element, like x{op.text} or a[i]{op.text}",
+                    help=f"'{op.text}' works on a variable, array element or field, like x{op.text} or p.x{op.text}",
                 )
             expr = A.IncDec(expr.span.to(op.span), op.text, expr)
         return expr
@@ -401,6 +453,8 @@ class Parser:
                 if self._accept(T.LPAREN):
                     args = self._arguments()
                     return A.Call(tok.span.to(self.prev.span), tok.text, args)
+                if self._at(T.LBRACE) and not self.no_struct and self._starts_struct_literal():
+                    return self._struct_literal(tok)
                 return A.Name(tok.span, tok.text)
             case T.TYPE if self._at(T.COLONCOLON):
                 self._advance()
@@ -420,7 +474,8 @@ class Parser:
                     )
                 return A.Cast(span, type_from_name(tok.text), args[0])
             case T.LPAREN:
-                expr = self._expression()
+                with self._struct_literals(True):
+                    expr = self._expression()
                 close = self._expect(T.RPAREN, "')'")
                 expr.span = tok.span.to(close.span)  # the parentheses belong to the expression
                 return expr
@@ -434,6 +489,25 @@ class Parser:
             label="expected an expression",
         )
 
+    def _starts_struct_literal(self) -> bool:
+        """At the '{' after a name: is this `Name { field: ...` or `Name {}` rather than a block?"""
+        after = self._peek(1)
+        return after.kind is T.RBRACE or (after.kind is T.IDENT and self._peek(2).kind is T.COLON)
+
+    def _struct_literal(self, name: Token) -> A.StructLit:
+        self._expect(T.LBRACE, "'{'")
+        fields: list[A.FieldInit] = []
+        with self._struct_literals(True):
+            while not self._at(T.RBRACE, T.EOF):
+                fname = self._expect(T.IDENT, "a field name")
+                self._expect(T.COLON, "':' after the field name")
+                value = self._expression()
+                fields.append(A.FieldInit(fname.text, value, fname.span.to(value.span), name_span=fname.span))
+                if not self._accept(T.COMMA):
+                    break
+        end = self._expect(T.RBRACE, "'}' at the end of the struct literal")
+        return A.StructLit(name.span.to(end.span), name.text, fields, name_span=name.span)
+
     def _array_literal(self, start: Token) -> A.Expr:
         """[a, b, c] or [value; count]; the opening bracket is consumed."""
         if self._at(T.RBRACKET):
@@ -445,7 +519,8 @@ class Parser:
                 label="empty array literal",
                 help="an array has at least one element: [0] or [0; 8]",
             )
-        first = self._expression()
+        with self._struct_literals(True):
+            first = self._expression()
         if self._accept(T.SEMICOLON):
             count = self._expect(T.INT, "the repeat count")
             assert isinstance(count.value, int)
@@ -453,7 +528,8 @@ class Parser:
             return A.ArrayRepeat(start.span.to(close.span), first, count.value)
         elements = [first]
         while self._accept(T.COMMA):
-            elements.append(self._expression())
+            with self._struct_literals(True):
+                elements.append(self._expression())
         close = self._expect(T.RBRACKET, "']'")
         return A.ArrayLit(start.span.to(close.span), elements)
 
@@ -461,7 +537,8 @@ class Parser:
         args: list[A.Expr] = []
         if not self._at(T.RPAREN):
             while True:
-                args.append(self._expression())
+                with self._struct_literals(True):
+                    args.append(self._expression())
                 if not self._accept(T.COMMA):
                     break
         self._expect(T.RPAREN, "')' after arguments")

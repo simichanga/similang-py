@@ -1,0 +1,18 @@
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+struct Node {
+    next: Node,
+}
+
+fn main() -> i32 {
+    let p: Pont = Point { x: 1, y: 2 };
+    let q: Point = Point { x: 1 };
+    let r: Point = Point { x: 1, y: 2, z: 3 };
+    let n: i32 = q.xx;
+    let m: i32 = n.x;
+    println("{}", q);
+    return 0;
+}

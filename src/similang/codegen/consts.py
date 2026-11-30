@@ -48,6 +48,8 @@ def llvm_type(ty: Ty) -> ir.Type:
     """
     if isinstance(ty, ArrayType):
         raise TypeError(f"{ty} is storage, not a value; use its element type")
+    if not isinstance(ty, Type):
+        raise TypeError(f"{ty} has a layout of its own; the code generator's _lltype() knows it")
     return LLVM_TYPES[ty]
 
 

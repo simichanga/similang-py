@@ -39,7 +39,7 @@ def children(node: object) -> Iterator[object]:
     if not (is_dataclass(node) and not isinstance(node, type)):
         return
     for f in fields(node):
-        if f.name in ("sym", "ty"):  # references and annotations, not child nodes
+        if f.name in ("sym", "ty", "decl"):  # references and annotations, not child nodes
             continue
         value = getattr(node, f.name)
         if isinstance(value, list):

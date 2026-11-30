@@ -6,12 +6,16 @@ from similang import ast as A
 from similang.diagnostics import NO_SPAN, Span
 from similang.sema.base import CheckerBase, known
 from similang.sema.flow import always_returns, is_zero_literal
+from similang.sema.names import similar_name
 from similang.types import (
     ELEMENT_TYPES,
     MAX_GLOBAL_ARRAY,
     MAX_GLOBAL_FILL,
     MAX_LOCAL_ARRAY,
+    STORABLE,
+    TYPE_NAMES,
     ArrayType,
+    StructType,
     Ty,
     Type,
 )
@@ -22,12 +26,19 @@ class DeclMixin(CheckerBase):
         self.scopes.push()
         self.scopes.define_builtins()
 
+        self._declare_structs(program)
+
         # declare every global and function first, so functions can call each
         # other in any order
         for item in program.items:
+            if isinstance(item, A.StructDecl):
+                continue
             if isinstance(item, A.Let):
                 self._global(item)
             else:
+                for p in item.params:
+                    p.ty = self._resolve(p.ty, known(p.type_span, p.span))
+                item.ret = self._resolve(item.ret, known(item.ret_span, item.span))
                 params: list[Ty] = [p.ty for p in item.params]
                 span = known(item.name_span, item.span)
                 symbol = A.Symbol(
@@ -39,6 +50,64 @@ class DeclMixin(CheckerBase):
         for fn in program.functions:
             self._function(fn)
         self.scopes.pop()
+
+    def _resolve(self, ty: Ty, span: Span) -> Ty:
+        """`ty`, or Type.ERROR (after saying why) if it names a struct that doesn't exist."""
+        if not isinstance(ty, StructType) or ty.name in self.structs:
+            return ty
+        diag = self.error("E0227", f"unknown type '{ty.name}'", span).primary("not a type")
+        near = similar_name(ty.name, [*self.structs, *TYPE_NAMES])
+        if near:
+            diag.suggest(span, near, f"a type with a similar name exists: '{near}'")
+        else:
+            diag.help("the types are the numeric types, bool, str, and the structs declared in this file")
+        return Type.ERROR
+
+    def _declare_structs(self, program: A.Program) -> None:
+        for decl in program.structs:
+            span = known(decl.name_span, decl.span)
+            earlier = self.structs.get(decl.name)
+            if earlier is not None:
+                self.error("E0229", f"struct '{decl.name}' is already defined", span).primary(
+                    "defined a second time"
+                ).secondary(known(earlier.name_span, earlier.span), "first defined here")
+                continue
+            self.structs[decl.name] = decl
+        for decl in program.structs:
+            seen: dict[str, A.FieldDecl] = {}
+            for f in decl.fields:
+                f.ty = self._resolve(f.ty, known(f.type_span, f.span))
+                if f.name in seen:
+                    self.error("E0229", f"struct '{decl.name}' already has a field '{f.name}'", f.name_span).primary(
+                        "defined a second time"
+                    ).secondary(seen[f.name].name_span, "first defined here")
+                seen.setdefault(f.name, f)
+                if isinstance(f.ty, ArrayType):
+                    self.error("E0219", "struct fields can't be arrays yet", known(f.type_span, f.span)).primary(
+                        "an array field"
+                    ).help("use a separate array variable alongside the struct")
+                elif isinstance(f.ty, Type) and f.ty is not Type.ERROR and f.ty not in STORABLE:
+                    self.error("E0219", f"a struct field can't have type {f.ty}", known(f.type_span, f.span)).primary(
+                        f"{f.ty} can't be stored in a struct"
+                    ).help("fields are numbers, bools, or other structs")
+        for decl in program.structs:
+            if self.structs.get(decl.name) is decl and self._contains(decl.name, decl.name, set()):
+                self.error(
+                    "E0230", f"struct '{decl.name}' contains itself, so it would have no finite size", decl.name_span
+                ).primary("a struct can't hold itself").help(
+                    "a struct can refer to itself only through a pointer, which similang doesn't have yet"
+                )
+
+    def _contains(self, root: str, name: str, visiting: set[str]) -> bool:
+        """Whether struct `name` holds a `root`, directly or through other structs."""
+        decl = self.structs.get(name)
+        if decl is None or name in visiting:
+            return False
+        visiting.add(name)
+        for f in decl.fields:
+            if isinstance(f.ty, StructType) and (f.ty.name == root or self._contains(root, f.ty.name, visiting)):
+                return True
+        return False
 
     def _check_main(self, program: A.Program) -> None:
         main = next((f for f in program.functions if f.name == "main"), None)
@@ -54,8 +123,15 @@ class DeclMixin(CheckerBase):
             diag.primary("this signature isn't allowed for main").help("declare it exactly as: fn main() -> int")
 
     def _global(self, let: A.Let) -> None:
+        let.declared = self._resolve(let.declared, known(let.type_span, let.span))
         self._check_storable(let.declared, known(let.type_span, let.span))
-        if isinstance(let.declared, ArrayType):
+        if isinstance(let.declared, StructType):
+            self.error("E0228", "a global can't be a struct yet", known(let.type_span, let.span)).primary(
+                "a struct global"
+            ).help("declare the struct inside a function")
+            let.init.ty = Type.ERROR
+            let.declared = Type.ERROR
+        elif isinstance(let.declared, ArrayType):
             self._array_init(let.init, let.declared, let.name, let.type_span, is_global=True)
         else:
             if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit | A.TypeConst):

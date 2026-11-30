@@ -18,11 +18,12 @@ from similang.codegen.exprs import ExprMixin
 from similang.codegen.profiling import ProfileMixin
 from similang.codegen.runtime import RuntimeMixin
 from similang.codegen.stmts import StmtMixin
-from similang.types import ArrayType, Type
+from similang.types import ArrayType
 
 
 class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, RuntimeMixin, CodeGenBase):
     def generate(self, program: A.Program) -> ir.Module:
+        self.struct_decls = {s.name: s for s in program.structs}
         if self.opts.probes is not None:
             arr = ir.ArrayType(I64, max(self.opts.probes.count, 1))
             self._counters = ir.GlobalVariable(self.module, arr, name=COUNTERS)
@@ -39,8 +40,7 @@ class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, Runtim
 
         for fn in program.functions:
             assert fn.sym is not None
-            assert isinstance(fn.ret, Type)
-            fnty = ir.FunctionType(llvm_type(fn.ret), [t for p in fn.params for t in self._param_types(p.ty)])
+            fnty = ir.FunctionType(self._lltype(fn.ret), [t for p in fn.params for t in self._param_types(p.ty)])
             func = ir.Function(self.module, fnty, name=MAIN_FUNCTION if fn.name == "main" else fn.name)
             func.linkage = "internal"
             for attr in sorted(self.opts.decisions.function_attrs.get(fn.name, ())):

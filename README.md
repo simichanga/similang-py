@@ -69,6 +69,7 @@ The types are:
 | floats | `f32` `f64` (IEEE 754) |
 | other | `bool`, `str` (string literals), `void` |
 | arrays | `[T; N]`, for any integer, float or bool `T` |
+| structs | `struct Name { field: T, ... }`, declared at the top level |
 
 `isize` and `usize` are pointer-sized, 64 bits on every target so far. A few
 spellings are aliases: `int` is `i32`, `float` is `f64`, `byte` is `u8` and
@@ -163,6 +164,28 @@ bool type. Parameters are written `[T]` and carry their length along. Any
 integer type can index an array. A
 local array holds at most 16,384 elements (bigger ones belong at the top
 level); there is no whole-array assignment and no returning arrays.
+
+Structs are plain data, with no methods, no inheritance and no hidden state:
+
+```
+struct Point { x: i32, y: i32 }
+struct Segment { from: Point, to: Point }
+
+fn length2(s: Segment) -> i32 {
+    let dx: i32 = s.to.x - s.from.x;
+    let dy: i32 = s.to.y - s.from.y;
+    return dx * dx + dy * dy;
+}
+```
+
+A struct literal names every field exactly once, in any order, and its values are
+evaluated in the order written. Structs are values: assigning one, passing it to a
+function and returning it all copy. Fields can be read and assigned (`p.x = 1`,
+`s.to.y += 2`) and can hold numbers, bools or other structs; a struct can't contain
+itself. A struct literal can't stand directly in an `if` or `while` condition, as in
+Rust, so wrap it in parentheses there. Value comparison, array fields, struct globals
+and structs inside arrays are not supported yet. Calling `value.name()` is an error
+with a hint: call a function and pass the value.
 
 Nothing here is undefined behaviour:
 
@@ -440,7 +463,7 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- No structs, enums, pointers or heap memory, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
+- No enums, pointers or heap memory, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
 - Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.

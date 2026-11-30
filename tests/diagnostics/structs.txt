@@ -1,0 +1,68 @@
+error[E0230]: struct 'Node' contains itself, so it would have no finite size
+ --> structs.simi:6:8
+  |
+6 | struct Node {
+  |        ^^^^ a struct can't hold itself
+  |
+  = help: a struct can refer to itself only through a pointer, which similang doesn't have yet
+
+error[E0227]: unknown type 'Pont'
+  --> structs.simi:11:12
+   |
+11 |     let p: Pont = Point { x: 1, y: 2 };
+   |            ^^^^ not a type
+help: a type with a similar name exists: 'Point'
+   |
+11 |     let p: Point = Point { x: 1, y: 2 };
+   |            ~~~~~
+
+error[E0231]: missing field(s) 'y' in the Point literal
+  --> structs.simi:12:20
+   |
+ 1 | struct Point {
+   |        ----- 'Point' is declared here
+...
+12 |     let q: Point = Point { x: 1 };
+   |                    ^^^^^^^^^^^^^^ needs 'y'
+   |
+   = help: every field must be given a value: y: ...
+
+error[E0231]: struct 'Point' has no field 'z'
+  --> structs.simi:13:40
+   |
+ 1 | struct Point {
+   |        ----- 'Point' is declared here
+...
+13 |     let r: Point = Point { x: 1, y: 2, z: 3 };
+   |                                        ^ no such field
+
+error[E0232]: struct 'Point' has no field 'xx'
+  --> structs.simi:14:20
+   |
+ 1 | struct Point {
+   |        ----- 'Point' is declared here
+...
+14 |     let n: i32 = q.xx;
+   |                    ^^ no such field
+   |
+   = help: the fields of Point are x, y
+
+error[E0232]: i32 has no fields
+  --> structs.simi:15:20
+   |
+15 |     let m: i32 = n.x;
+   |                  - ^ 'x' isn't a field
+   |                  |
+   |                  this is i32
+   |
+   = help: only structs have fields
+
+error[E0225]: can't print a value of type Point
+  --> structs.simi:16:19
+   |
+16 |     println("{}", q);
+   |                   ^ Point has no printed form
+   |
+   = help: print its fields one by one
+
+error: aborting due to 7 previous errors

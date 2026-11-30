@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import UNTIL_EOL
-from similang.sema.base import CheckerBase, known
+from similang.sema.base import CheckerBase, known, place_root
 from similang.sema.flow import always_returns
 from similang.types import ArrayType, Type
 
@@ -73,6 +73,7 @@ class StmtMixin(CheckerBase):
 
     def _let(self, stmt: A.Let) -> None:
         type_span = known(stmt.type_span, stmt.span)
+        stmt.declared = self._resolve(stmt.declared, type_span)
         self._check_storable(stmt.declared, type_span)
         if isinstance(stmt.declared, ArrayType):
             self._array_init(stmt.init, stmt.declared, stmt.name, stmt.type_span, is_global=False)
@@ -105,10 +106,8 @@ class StmtMixin(CheckerBase):
         value_ty = self._expr(stmt.value)
         if target is Type.ERROR or value_ty is Type.ERROR:
             return
-        if isinstance(stmt.target, A.Name):
-            name, sym = stmt.target.name, stmt.target.sym
-        else:
-            name, sym = stmt.target.array.name, stmt.target.array.sym
+        root = place_root(stmt.target)
+        name, sym = (root.name, root.sym) if root is not None else ("value", None)
         if stmt.op == "=":
             because = (sym.span, f"'{name}' is declared here") if sym is not None and sym.span.line else None
             stmt.value = self._coerce(stmt.value, target, f"'{name}'", because)

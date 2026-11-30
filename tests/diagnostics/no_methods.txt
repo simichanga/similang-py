@@ -1,0 +1,9 @@
+error[E0106]: similang has no methods
+ --> no_methods.simi:8:14
+  |
+8 |     return p.length();
+  |              ^^^^^^^ not a method call
+  |
+  = help: call a function with the value as an argument: length(...)
+
+error: aborting due to 1 previous error

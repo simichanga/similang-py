@@ -53,6 +53,7 @@ class T(Enum):
     MINUS_MINUS = auto()
 
     COLON = auto()
+    DOT = auto()
     COLONCOLON = auto()
     COMMA = auto()
     SEMICOLON = auto()
@@ -76,6 +77,7 @@ class T(Enum):
     TRUE = auto()
     FALSE = auto()
     AS = auto()
+    STRUCT = auto()
 
     TYPE = auto()
 
@@ -97,6 +99,7 @@ KEYWORDS: dict[str, T] = {
     "or": T.OR,
     "not": T.BANG,
     "as": T.AS,
+    "struct": T.STRUCT,
 }
 
 
@@ -137,6 +140,7 @@ OPERATORS: list[tuple[str, T]] = sorted(
         ("++", T.PLUS_PLUS),
         ("--", T.MINUS_MINUS),
         (":", T.COLON),
+        (".", T.DOT),
         ("::", T.COLONCOLON),
         (",", T.COMMA),
         (";", T.SEMICOLON),

@@ -144,4 +144,4 @@ def test_assignment_needs_a_variable() -> None:
 
 
 def test_top_level_garbage() -> None:
-    assert any("expected 'fn' or 'let'" in e for e in parse_errors("return 1;"))
+    assert any("expected 'fn', 'struct' or 'let'" in e for e in parse_errors("return 1;"))

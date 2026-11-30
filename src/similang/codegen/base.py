@@ -12,9 +12,10 @@ from similang.codegen.consts import (
     I32PTR,
     ArrayStorage,
     Options,
+    llvm_type,
 )
 from similang.profile import AppliedProfile, BranchNode
-from similang.types import ArrayType, Type
+from similang.types import ArrayType, StructType, Ty, Type
 
 
 class CodeGenBase:
@@ -26,6 +27,8 @@ class CodeGenBase:
         self.values: dict[A.Symbol, ir.Value | ArrayStorage] = {}  # variable -> its storage
         self.functions: dict[A.Symbol, ir.Function] = {}
         self.strings: dict[str, ir.Constant] = {}
+        self.struct_decls: dict[str, A.StructDecl] = {}
+        self._struct_types: dict[str, ir.Type] = {}
         self.loops: list[tuple[ir.Block, ir.Block]] = []  # (break target, continue target)
         self._runtime: dict[str, ir.Function] = {}
         self._builder: ir.IRBuilder | None = None
@@ -33,6 +36,15 @@ class CodeGenBase:
         self._counters: ir.GlobalVariable | None = None
         self._argc = self._internal_global("similang.argc", I32, ir.Constant(I32, 0))
         self._argv = self._internal_global("similang.argv", I32PTR, ir.Constant(I32PTR, None))
+
+    def _lltype(self, ty: Ty) -> ir.Type:
+        """The LLVM type of a value: llvm_type() for the scalars, and the declared layout for a struct."""
+        if isinstance(ty, StructType):
+            if ty.name not in self._struct_types:
+                decl = self.struct_decls[ty.name]
+                self._struct_types[ty.name] = ir.LiteralStructType([self._lltype(f.ty) for f in decl.fields])
+            return self._struct_types[ty.name]
+        return llvm_type(ty)
 
     @property
     def b(self) -> ir.IRBuilder:
@@ -69,7 +81,9 @@ class CodeGenBase:
         def _element_ptr(self, ix: A.Index) -> ir.Value: ...
         def _place_ptr(self, place: A.Place) -> ir.Value: ...
         def _slot(self, sym: A.Symbol) -> ir.Value: ...
-        def _alloca(self, ty: Type, name: str) -> ir.AllocaInstr: ...
+        def _alloca(self, ty: Ty, name: str) -> ir.AllocaInstr: ...
+        def _field_value(self, e: A.FieldAccess) -> ir.Value: ...
+        def _struct_literal(self, e: A.StructLit) -> ir.Value: ...
         def _function(self, fn: A.Function) -> None: ...
         def _block(self, block: A.Block) -> None: ...
         def _stmt(self, stmt: A.Stmt) -> None: ...

@@ -14,15 +14,14 @@ from similang.codegen.consts import (
     ArrayStorage,
     llvm_type,
 )
-from similang.types import ArrayType, Ty, Type
+from similang.types import ArrayType, StructType, Ty, Type
 
 
 class ArrayMixin(CodeGenBase):
-    @staticmethod
-    def _param_types(ty: Ty) -> list[ir.Type]:
+    def _param_types(self, ty: Ty) -> list[ir.Type]:
         if isinstance(ty, ArrayType):
             return [ir.PointerType(llvm_type(ty.element)), I32]  # base pointer, length
-        return [llvm_type(ty)]
+        return [self._lltype(ty)]
 
     def _global_array(self, let: A.Let) -> ArrayStorage:
         decl = let.declared
@@ -102,5 +101,10 @@ class ArrayMixin(CodeGenBase):
     def _place_ptr(self, place: A.Place) -> ir.Value:
         if isinstance(place, A.Index):
             return self._element_ptr(place)
+        if isinstance(place, A.FieldAccess):
+            assert isinstance(place.obj.ty, StructType) and isinstance(place.obj, A.Name | A.FieldAccess)
+            base = self._place_ptr(place.obj)
+            index = self.struct_decls[place.obj.ty.name].index(place.name)
+            return self.b.gep(base, [ir.Constant(I32, 0), ir.Constant(I32, index)], inbounds=True)
         assert place.sym is not None
         return self._slot(place.sym)

@@ -8,9 +8,8 @@ from similang import ast as A
 from similang.codegen.base import CodeGenBase
 from similang.codegen.consts import (
     ArrayStorage,
-    llvm_type,
 )
-from similang.types import ArrayType, Type
+from similang.types import ArrayType, Ty, Type
 
 
 class StmtMixin(CodeGenBase):
@@ -19,9 +18,9 @@ class StmtMixin(CodeGenBase):
         assert not isinstance(storage, ArrayStorage)
         return storage
 
-    def _alloca(self, ty: Type, name: str) -> ir.AllocaInstr:
+    def _alloca(self, ty: Ty, name: str) -> ir.AllocaInstr:
         assert self._allocas is not None
-        return self._allocas.alloca(llvm_type(ty), name=name)
+        return self._allocas.alloca(self._lltype(ty), name=name)
 
     def _function(self, fn: A.Function) -> None:
         assert fn.sym is not None
@@ -151,10 +150,10 @@ class StmtMixin(CodeGenBase):
 
     def _assign(self, stmt: A.Assign) -> None:
         ty = stmt.target.ty
-        assert isinstance(ty, Type)
         slot = self._place_ptr(stmt.target)  # the element is located (and checked) first
         value = self._expr(stmt.value)
         if stmt.op != "=":
+            assert isinstance(ty, Type)  # sema allows compound assignment on numbers only
             current = self.b.load(slot)
             op = stmt.op[:-1]
             if op in ("<<", ">>"):

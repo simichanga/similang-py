@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from similang import ast as A
-from similang.types import Ty, Type
+from similang.types import ArrayType, Ty, Type
 
 if TYPE_CHECKING:
     from similang.sema.base import CheckerBase
@@ -193,10 +193,16 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
         if ty is Type.ERROR:
             ok = False
             continue
-        if not isinstance(ty, Type) or ty is Type.VOID:
-            what = "an array" if not isinstance(ty, Type) else "a void value"
+        if isinstance(ty, ArrayType):
+            ck.error("E0225", "can't print an array", arg.span).primary(f"{ty} has no printed form").help(
+                "print the elements one by one"
+            )
+            ok = False
+            continue
+        if ty is Type.VOID or not isinstance(ty, Type):
+            what = "a void value" if ty is Type.VOID else f"a value of type {ty}"
             ck.error("E0225", f"can't print {what}", arg.span).primary(f"{ty} has no printed form").help(
-                "print the elements one by one" if not isinstance(ty, Type) else "this call returns nothing"
+                "this call returns nothing" if ty is Type.VOID else "print its fields one by one"
             )
             ok = False
             continue

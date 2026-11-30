@@ -1,0 +1,45 @@
+// Structs: declaration, literals in any field order, nesting, field assignment,
+// and copies on assignment, passing and returning.
+struct Vec2 {
+    x: f64,
+    y: f64,
+}
+
+struct Body {
+    pos: Vec2,
+    vel: Vec2,
+    mass: f64,
+    id: u8,
+}
+
+fn add(a: Vec2, b: Vec2) -> Vec2 {
+    return Vec2 { x: a.x + b.x, y: a.y + b.y };
+}
+
+fn scale(v: Vec2, k: f64) -> Vec2 {
+    return Vec2 { y: v.y * k, x: v.x * k };
+}
+
+fn step(b: Body, dt: f64) -> Body {
+    b.pos = add(b.pos, scale(b.vel, dt));
+    return b;
+}
+
+fn main() -> i32 {
+    let ball: Body = Body {
+        id: 7,
+        mass: 2.0,
+        pos: Vec2 { x: 0.0, y: 10.0 },
+        vel: Vec2 { x: 1.5, y: -2.0 },
+    };
+    let later: Body = ball;
+    for (let i: i32 = 0; i < 4; i++) {
+        later = step(later, 0.5);
+    }
+    println("start {} {}", ball.pos.x, ball.pos.y);
+    println("after {} {} id {}", later.pos.x, later.pos.y, later.id);
+    later.vel.y += 4.0;
+    later.id++;
+    println("{} {} {}", later.vel.y, later.id, ball.id);
+    return 0;
+}
