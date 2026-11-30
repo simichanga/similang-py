@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Sebastian Siminischi" }]
 requires-python = ">=3.10"
-dependencies = ["llvmlite>=0.45"]
+dependencies = ["llvmlite>=0.50"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Software Development :: Compilers",

@@ -192,11 +192,11 @@ container on WSL2, Python 3.12:
 
 | | time |
 | --- | --- |
-| CPython 3.12 (same algorithm) | 0.91 s |
-| `similang run` (JIT, -O2), whole process | 0.12 s |
-| native executable from `similang build` | 0.023 s |
+| CPython 3.12 (same algorithm) | 0.94 s |
+| `similang run` (JIT, -O2), whole process | 0.13 s |
+| native executable from `similang build` | 0.024 s |
 
-0.08 s of the `run` figure is starting Python and loading llvmlite. The
+0.09 s of the `run` figure is starting Python and loading llvmlite. The
 output is ordinary native code, so the executable runs about 40 times faster
 than CPython on this benchmark.
 
