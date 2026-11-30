@@ -1,0 +1,18 @@
+// Sieve of Eratosthenes over a global array: memory-bound loops with a bounds
+// check on every access. Counts the primes below arg 0 (at most 16,000,000).
+let composite: [bool; 16000000] = [false; 16000000];
+
+fn main() -> int {
+    let n: int = arg(0);
+    let count: int = 0;
+    for (let i: int = 2; i < n; i++) {
+        if !composite[i] {
+            count++;
+            for (let j: int = i * 2; j < n; j += i) {
+                composite[j] = true;
+            }
+        }
+    }
+    printf("%d\n", count);
+    return 0;
+}

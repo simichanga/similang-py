@@ -58,13 +58,16 @@ def run_in_child(
         ir_path.write_text(str(module), encoding="utf-8")
         cmd = [sys.executable, "-m", "similang.runner", mode, str(ir_path), str(out_path)]
         cmd += [str(opt_level), str(counters), str(reps), *map(str, args)]
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE if mode == "output" else None,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=timeout,
-        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE if mode == "output" else None,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            raise RunFailed(f"the program ran for more than {timeout:g} s and was stopped") from None
         if proc.stderr and mode == "profile":
             sys.stderr.write(proc.stderr)
         if not out_path.exists():

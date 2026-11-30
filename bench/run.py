@@ -26,14 +26,16 @@ from similang.tuner import tune
 
 HERE = Path(__file__).resolve().parent
 RUNS = 7
+RUN_TIMEOUT = 120  # seconds per executable run; a hung program fails the benchmark instead of stalling it
 
 # program -> (training args, evaluation args)
 WORKLOADS: dict[str, tuple[list[int], list[int]]] = {
     "dispatch": ([2_000_000, 3], [40_000_000, 3]),
     "cold_code": ([2_000_000], [60_000_000]),
-    "collatz": ([100_000], [1_500_000]),
+    "collatz": ([100_000, 3], [100_000, 40]),
     "mandelbrot": ([200], [1_200]),
-    "fib": ([27], [36]),
+    "fib": ([32], [40]),
+    "sieve": ([1_000_000], [16_000_000]),
 }
 
 
@@ -41,7 +43,12 @@ def time_exe(exe: Path, args: list[int]) -> tuple[float, str]:
     times, out = [], ""
     for _ in range(RUNS):
         start = time.perf_counter()
-        proc = subprocess.run([str(exe), *map(str, args)], capture_output=True, text=True, check=True)
+        try:
+            proc = subprocess.run(
+                [str(exe), *map(str, args)], capture_output=True, text=True, check=True, timeout=RUN_TIMEOUT
+            )
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"{exe.name} {' '.join(map(str, args))} ran for more than {RUN_TIMEOUT} s") from None
         times.append(time.perf_counter() - start)
         out = proc.stdout
     return statistics.median(times), out
@@ -54,7 +61,9 @@ def bench(name: str) -> list[tuple[str, float, int]]:
 
     instrumented = compile_to_llvm(comp, BuildOptions(instrument=True))
     assert instrumented.probes is not None
-    counters = run_in_child(instrumented.module, "time", train, counters=instrumented.probes.count).counters
+    counters = run_in_child(
+        instrumented.module, "time", train, counters=instrumented.probes.count, timeout=RUN_TIMEOUT
+    ).counters
     profile = instrumented.probes.to_profile(counters, source)
     tuned = tune(comp, Objective.SPEED, profile, train, runs=5).best.pipeline
 

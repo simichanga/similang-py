@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 from test_differential import build_program
 
-from similang.compiler import BuildOptions, compile_to_llvm, frontend, run_jit
+from similang.compiler import BuildOptions, compile_source, compile_to_llvm, frontend, run_jit
 from similang.pgo import Objective, decide, recursive_functions
 from similang.profile import AppliedProfile, Profile, ProfileError
+from similang.runner import RunFailed, run_in_child
 from similang.tuner import tune
 
 from conftest import ROOT, RunFn, similang
@@ -284,3 +285,9 @@ def test_cli_stale_profile_warns(tmp_path: Path) -> None:
     proc = similang("run", str(src), "--profile", str(tmp_path / "p.profile"))
     assert proc.returncode == 5
     assert "different version of this source" in proc.stderr
+
+
+def test_runaway_program_is_stopped() -> None:
+    module = compile_source("fn main() -> int { while true { } }")
+    with pytest.raises(RunFailed, match="ran for more than"):
+        run_in_child(module, "time", timeout=1.5)

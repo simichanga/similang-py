@@ -1,4 +1,8 @@
-// Longest Collatz chain below a limit: branchy integer code.
+// Longest Collatz chain below a limit, repeated: branchy integer code.
+//
+// Keep the limit at or below 113382. From 113383 the chain peaks above
+// 2^31 - 1, an int wraps, and the sequence never reaches 1, so the program
+// loops forever. To make the run longer, raise the repeat count (arg 1).
 fn chain_length(start: int) -> int {
     let steps: int = 1;
     let n: int = start;
@@ -15,13 +19,18 @@ fn chain_length(start: int) -> int {
 
 fn main() -> int {
     let limit: int = arg(0);
+    let repeats: int = arg(1);
     let best: int = 1;
     let best_len: int = 1;
-    for (let i: int = 1; i < limit; i++) {
-        let len: int = chain_length(i);
-        if len > best_len {
-            best = i;
-            best_len = len;
+    for (let r: int = 0; r < repeats; r++) {
+        best = 1;
+        best_len = 1;
+        for (let i: int = 1; i < limit; i++) {
+            let len: int = chain_length(i);
+            if len > best_len {
+                best = i;
+                best_len = len;
+            }
         }
     }
     printf("%d %d\n", best, best_len);

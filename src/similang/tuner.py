@@ -42,6 +42,8 @@ SEARCH_SPACE: list[tuple[str, list[object]]] = [
     ("use_profile", [True, False]),
 ]
 MARGIN = 0.02  # a change must win by 2% to be kept
+FIRST_RUN_TIMEOUT = 120.0  # seconds, for the plain -O2 baseline
+MIN_RUN_TIMEOUT = 20.0
 SHORT_RUN_NS = 2_000_000
 
 
@@ -106,6 +108,7 @@ def tune(
     log: Callable[[str], None] = lambda _: None,
 ) -> TuneResult:
     cache: dict[Pipeline, Trial] = {}
+    limit = FIRST_RUN_TIMEOUT  # seconds for one candidate; tightened once the baseline is known
 
     def measure(pipeline: Pipeline) -> Trial:
         if pipeline in cache:
@@ -113,7 +116,7 @@ def tune(
         opts = BuildOptions(objective=objective, profile=profile, pipeline=pipeline)
         module = compile_to_llvm(comp, opts).module
         size = text_size(emit_object(module, pipeline.speed_level))
-        result = run_in_child(module, "time", args, pipeline.speed_level, reps=runs)
+        result = run_in_child(module, "time", args, pipeline.speed_level, reps=runs, timeout=limit)
         trial = Trial(pipeline, result.median_ns, size)
         cache[pipeline] = trial
         return trial
@@ -121,6 +124,8 @@ def tune(
     # plain -O2, profile ignored: what everything is compared against, and a
     # candidate in its own right, so a profile that hurts is simply not used
     baseline = measure(Pipeline(profile_policy=False, use_profile=False))
+    # no sane candidate is 20 times slower than plain -O2
+    limit = max(MIN_RUN_TIMEOUT, 20 * runs * baseline.time_ns / 1e9)
     baseline.score = 1.0
     result = TuneResult(objective, source_hash(comp.source), baseline, baseline)
     if baseline.time_ns < SHORT_RUN_NS and objective is not Objective.SIZE:
