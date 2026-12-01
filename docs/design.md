@@ -83,8 +83,9 @@ and errors that say what to write instead. The rules, decided with the owner:
   compile error until it is assigned again, with the move site shown and `copy` offered. `move`
   works only on whole local variables and parameters. A pattern binding in a `match` always copies
   the payload out, the one documented exception. In generic code a type parameter with no built-in
-  constraint counts as big, since it might be a struct. (Planned, in this order: the `copy` and
-  `move` syntax with warnings and a fixer, then the move checker.)
+  constraint counts as big, since it might be a struct. (The `copy` and `move` syntax, the
+  check that big values say which, `similang fix` and E0263 are shipped. Next: the move checker
+  that makes use after a move an error.)
 - **Pointers to locals can't escape.** The compiler refuses to return, or to store into a global or
   through a pointer, an address of a local variable or parameter, tracking what a pointer holds as
   the function runs (so reassigning it clears the problem). It can't see everything, for example a

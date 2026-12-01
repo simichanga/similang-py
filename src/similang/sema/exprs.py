@@ -544,6 +544,8 @@ class ExprMixin(CheckerBase):
                 return self._variant(e, hint)
             case A.NullLit():
                 return Type.NULL_LIT
+            case A.Transfer():
+                return self._transfer(e)
             case A.SizeOf():
                 return self._sizeof(e)
             case A.AddrOf():

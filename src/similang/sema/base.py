@@ -162,6 +162,12 @@ class CheckerBase:
     def _require_writable(self, place: A.Expr, span: Span) -> None:
         raise NotImplementedError
 
+    def _transfer(self, e: A.Transfer) -> Ty:
+        raise NotImplementedError
+
+    def _check_transfers(self, fn: A.Function) -> None:
+        raise NotImplementedError
+
     def _substitute(self, ty: Ty, mapping: dict[str, Ty], span: Span) -> Ty:
         raise NotImplementedError
 

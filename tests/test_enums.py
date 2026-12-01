@@ -91,9 +91,9 @@ def test_enums_are_values_that_copy_and_can_be_fields(run: RunFn) -> None:
 struct Item { id: i32, shape: Shape }
 fn main() -> i32 {
     let a: Shape = Shape::Rect(1.0, 2.0);
-    let b: Shape = a;
+    let b: Shape = copy a;
     a = Shape::Circle(9.0);
-    let item: Item = Item { id: 7, shape: b };
+    let item: Item = Item { id: 7, shape: copy b };
     item.shape = Shape::Empty;
     match b { Shape::Rect(w, h) => { println("b {} {}", w, h); } _ => { println("b?"); } }
     match item.shape { Shape::Empty => { println("item empty {}", item.id); } _ => { println("item?"); } }

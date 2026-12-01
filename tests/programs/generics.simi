@@ -39,9 +39,9 @@ fn popcount<T: Integer>(x: T) -> u32 {
 }
 
 fn swap<T>(a: *mut T, b: *mut T) -> void {
-    let t: T = *a;
-    *a = *b;
-    *b = t;
+    let t: T = copy copy *a;
+    *a = copy copy *b;
+    *b = copy copy t;
 }
 
 fn describe<T: Numeric>(label: str, x: T) -> void {

@@ -191,6 +191,15 @@ class VariantExpr(Expr):
 
 
 @dataclass(eq=False)
+class Transfer(Expr):
+    """copy x or move x: say whether a struct or enum taken from a place is duplicated or handed over."""
+
+    kind: str  # "copy" or "move"
+    operand: Expr
+    kw_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
 class NullLit(Expr):
     """null: a pointer to nothing; takes its pointer type from the context."""
 

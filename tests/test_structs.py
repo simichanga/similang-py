@@ -22,9 +22,9 @@ fn bump(p: Point) -> i32 {
 }
 fn main() -> i32 {
     let a: Point = Point { x: 1, y: 2 };
-    let b: Point = a;
+    let b: Point = copy a;
     b.x = 7;
-    println("{} {} {}", a.x, b.x, bump(a));
+    println("{} {} {}", a.x, b.x, bump(copy a));
     println("{}", a.x);
     return 0;
 }

@@ -29,7 +29,7 @@ struct Point { x: i32 }
 fn describe(s: shapes::Shape) -> f64 {
     match s {
         shapes::Shape::Circle(r) => { return shapes::area_of_circle(r); }
-        shapes::Shape::Rect(p) => { return shapes::area_of_rect(p); }
+        shapes::Shape::Rect(p) => { return shapes::area_of_rect(copy p); }
     }
 }
 
@@ -37,7 +37,7 @@ fn main() -> i32 {
     let p: shapes::Point = shapes::Point { x: 3, y: 4 };
     let local: Point = Point { x: 9 };
     println("{} {}", p.x + p.y, local.x);
-    println("{} {}", describe(shapes::Shape::Circle(2.0)), describe(shapes::Shape::Rect(p)));
+    println("{} {}", describe(shapes::Shape::Circle(2.0)), describe(shapes::Shape::Rect(copy p)));
     let q: *shapes::Point = &p;
     println("{} {}", q.y, sizeof(shapes::Point));
     return 0;

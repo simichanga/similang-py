@@ -725,6 +725,10 @@ class Parser:
                 return self._postfix(A.IntLit(span, -num.value))
             assert isinstance(num.value, float)
             return self._postfix(A.FloatLit(span, -num.value))
+        if tok.kind in (T.COPY, T.MOVE):
+            self._advance()
+            operand = self._expression(PREFIX_POWER)
+            return A.Transfer(tok.span.to(operand.span), tok.text, operand, kw_span=tok.span)
         if tok.kind in (T.STAR, T.AMP):
             self._advance()
             operand = self._expression(PREFIX_POWER)

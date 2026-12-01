@@ -88,6 +88,8 @@ class T(Enum):
     IMPL = auto()
     CONST = auto()
     MUT = auto()
+    COPY = auto()
+    MOVE = auto()
     SIZEOF = auto()
     MATCH = auto()
 
@@ -121,6 +123,8 @@ KEYWORDS: dict[str, T] = {
     "impl": T.IMPL,
     "const": T.CONST,
     "mut": T.MUT,
+    "copy": T.COPY,
+    "move": T.MOVE,
     "sizeof": T.SIZEOF,
     "match": T.MATCH,
 }

@@ -23,7 +23,7 @@ impl Shape for i32 {
 }
 
 fn total_area<T: Shape>(a: T, b: T) -> f64 {
-    return Shape::area(a) + Shape::area(b);
+    return Shape::area(copy copy copy a) + Shape::area(copy copy copy b);
 }
 
 fn most_sides<T: Shape + Ordered>(x: T, y: T) -> i32 {
@@ -36,8 +36,8 @@ fn most_sides<T: Shape + Ordered>(x: T, y: T) -> i32 {
 fn main() -> i32 {
     let sq: Square = Square { side: 3.0 };
     let ci: Circle = Circle { radius: 2.0 };
-    println("{} {} {} {}", Shape::area(sq), Shape::area(ci), Shape::sides(sq), Shape::sides(ci));
-    println("{} {}", total_area(sq, Square { side: 1.0 }), total_area(ci, ci));
+    println("{} {} {} {}", Shape::area(copy sq), Shape::area(copy ci), Shape::sides(copy sq), Shape::sides(copy ci));
+    println("{} {}", total_area(copy sq, Square { side: 1.0 }), total_area(copy ci, copy ci));
     println("{} {}", total_area(3, 4), most_sides(5, 9));
     return 0;
 }

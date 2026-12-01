@@ -65,17 +65,17 @@ fn find<T: Eq>(items: *T, n: i32, wanted: T) -> Option<i32> {
 }
 fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {
     match o {
-        Option::Some(v) => { return v; }
-        Option::None => { return fallback; }
+        Option::Some(v) => { return move v; }
+        Option::None => { return move fallback; }
     }
 }
-fn swap_pair<A, B>(p: Pair<A, B>) -> Pair<B, A> { return Pair { first: p.second, second: p.first }; }
-fn first_of<T>(p: Pair<T, T>) -> T { return p.first; }
+fn swap_pair<A, B>(p: Pair<A, B>) -> Pair<B, A> { return Pair { first: copy p.second, second: copy p.first }; }
+fn first_of<T>(p: Pair<T, T>) -> T { return copy p.first; }
 fn main() -> i32 {
     let xs: [i32; 4] = [10, 20, 30, 40];
     let hit: Option<i32> = find(&xs[0], 4, 30);
     let miss: Option<i32> = find(&xs[0], 4, 99);
-    println("{} {}", unwrap_or(hit, -1), unwrap_or(miss, -1));
+    println("{} {}", unwrap_or(copy hit, -1), unwrap_or(copy miss, -1));
     let q: Pair<f64, i32> = swap_pair(Pair { first: 1 as i32, second: 2.5 });
     println("{} {} {}", q.first, q.second, first_of(Pair { first: 7, second: 8 }));
     return 0;
@@ -114,7 +114,7 @@ def test_generic_types_nest_and_can_hold_each_other(run: RunFn) -> None:
         + """
 fn main() -> i32 {
     let inner: Pair<i32, i32> = Pair { first: 4, second: 5 };
-    let nested: Pair<Option<i32>, Pair<i32, i32>> = Pair { first: Option::Some(3), second: inner };
+    let nested: Pair<Option<i32>, Pair<i32, i32>> = Pair { first: Option::Some(3), second: copy inner };
     let deep: Option<Option<i32>> = Option::Some(Option::Some(6));
     match nested.first { Option::Some(v) => { println("{} {}", v, nested.second.second); } Option::None => { } }
     match deep {
@@ -199,7 +199,7 @@ fn contains<T: Ordered>(r: Range<T>, x: T) -> bool { return x >= r.low and x <= 
 fn main() -> i32 {
     let r: Range<i32> = Range { low: 1, high: 10 };
     let f: Range<f64> = Range { low: 0.5, high: 1.5 };
-    println("{} {} {}", contains(r, 5), contains(r, 11), contains(f, 1.0));
+    println("{} {} {}", contains(copy r, 5), contains(copy r, 11), contains(copy f, 1.0));
     return 0;
 }
 """
@@ -253,7 +253,7 @@ def test_generic_type_errors(body: str, message: str) -> None:
         PRELUDE
         + "struct Plain { x: i32 }\nstruct Range<T: Ordered> { low: T, high: T }\n"
         + "fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {\n"
-        + "    match o { Option::Some(v) => { return v; } Option::None => { return fallback; } }\n"
+        + "    match o { Option::Some(v) => { return move v; } Option::None => { return move fallback; } }\n"
         + "}\n"
         + f"fn main() -> i32 {{\n    {body}\n    return 0;\n}}\n"
     )

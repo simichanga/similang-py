@@ -21,8 +21,8 @@ fn scale(v: Vec2, k: f64) -> Vec2 {
 }
 
 fn step(b: Body, dt: f64) -> Body {
-    b.pos = add(b.pos, scale(b.vel, dt));
-    return b;
+    b.pos = add(copy b.pos, scale(copy b.vel, dt));
+    return move b;
 }
 
 fn main() -> i32 {
@@ -32,9 +32,9 @@ fn main() -> i32 {
         pos: Vec2 { x: 0.0, y: 10.0 },
         vel: Vec2 { x: 1.5, y: -2.0 },
     };
-    let later: Body = ball;
+    let later: Body = copy ball;
     for (let i: i32 = 0; i < 4; i++) {
-        later = step(later, 0.5);
+        later = step(copy later, 0.5);
     }
     println("start {} {}", ball.pos.x, ball.pos.y);
     println("after {} {} id {}", later.pos.x, later.pos.y, later.id);

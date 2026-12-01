@@ -59,11 +59,11 @@ def test_enums_can_refer_to_themselves_through_a_pointer(run: RunFn) -> None:
 enum List { Cons(i32, *List), Nil }
 fn total(l: List) -> i32 {
     let sum: i32 = 0;
-    let cur: List = l;
+    let cur: List = copy l;
     let going: bool = true;
     while going {
         match cur {
-            List::Cons(v, rest) => { sum += v; cur = *rest; }
+            List::Cons(v, rest) => { sum += v; cur = copy *rest; }
             List::Nil => { going = false; }
         }
     }
@@ -73,7 +73,7 @@ fn main() -> i32 {
     let end: List = List::Nil;
     let two: List = List::Cons(2, &end);
     let one: List = List::Cons(1, &two);
-    println("{}", total(one));
+    println("{}", total(copy one));
     return 0;
 }
 """

@@ -46,7 +46,7 @@ def test_a_call_through_a_constraint_picks_the_impl_by_argument_type(run: RunFn)
 fn main() -> i32 {
     let sq: Square = Square { side: 3.0 };
     let ci: Circle = Circle { radius: 2.0 };
-    println("{} {} {} {}", Shape::area(sq), Shape::area(ci), Shape::sides(sq), Shape::sides(ci));
+    println("{} {} {} {}", Shape::area(copy sq), Shape::area(copy ci), Shape::sides(copy sq), Shape::sides(copy ci));
     return 0;
 }
 """
@@ -58,11 +58,11 @@ def test_a_generic_function_bounded_by_a_constraint_calls_its_functions(run: Run
     source = (
         SHAPE
         + """
-fn total<T: Shape>(a: T, b: T) -> f64 { return Shape::area(a) + Shape::area(b); }
+fn total<T: Shape>(a: T, b: T) -> f64 { return Shape::area(copy a) + Shape::area(copy b); }
 fn main() -> i32 {
     let sq: Square = Square { side: 3.0 };
     let ci: Circle = Circle { radius: 1.0 };
-    println("{} {}", total(sq, Square { side: 1.0 }), total(ci, ci));
+    println("{} {}", total(copy sq, Square { side: 1.0 }), total(copy ci, copy ci));
     return 0;
 }
 """
@@ -105,8 +105,8 @@ fn bump_twice<T: Bump>(c: *T) -> void { Bump::bump(c, 1); Bump::bump(c, 2); }
 fn main() -> i32 {
     let c: Counter = Counter { n: 10 };
     bump_twice(&c);
-    let d: Counter = Bump::combine(c, Counter { n: 100 });
-    println("{} {}", Bump::read(c), Bump::read(d));
+    let d: Counter = Bump::combine(copy c, Counter { n: 100 });
+    println("{} {}", Bump::read(copy c), Bump::read(copy d));
     return 0;
 }
 """
@@ -122,7 +122,7 @@ impl Twice for P {
 }
 fn main() -> i32 {
     let p: P = P { x: 21 };
-    println("{}", Twice::twice(p).x);
+    println("{}", Twice::twice(copy p).x);
     return 0;
 }
 """
@@ -135,11 +135,11 @@ struct Box<T> { v: T }
 constraint Show { fn show(x: Self) -> i32; }
 impl Show for Box<i32> { fn show(x: Box<i32>) -> i32 { return x.v; } }
 impl Show for i32 { fn show(x: i32) -> i32 { return x; } }
-fn show_all<T: Show>(a: T, b: T) -> i32 { return Show::show(a) + Show::show(b); }
+fn show_all<T: Show>(a: T, b: T) -> i32 { return Show::show(copy a) + Show::show(copy b); }
 fn main() -> i32 {
     let a: Box<i32> = Box { v: 4 };
     let b: Box<i32> = Box { v: 5 };
-    println("{} {}", show_all(a, b), show_all(1, 2));
+    println("{} {}", show_all(copy a, copy b), show_all(1, 2));
     return 0;
 }
 """
@@ -154,7 +154,7 @@ struct Tri { base: f64 }
 impl shapes::Shape for Tri {
     fn area(s: Tri) -> f64 { return s.base; }
 }
-fn total<T: shapes::Shape>(a: T, b: T) -> f64 { return shapes::Shape::area(a) + shapes::Shape::area(b); }
+fn total<T: shapes::Shape>(a: T, b: T) -> f64 { return shapes::Shape::area(copy a) + shapes::Shape::area(copy b); }
 fn main() -> i32 {
     println("{} {}", total(Tri { base: 2.0 }, Tri { base: 3.0 }), shapes::unit());
     return 0;

@@ -114,9 +114,9 @@ def test_an_unconstrained_parameter_can_be_a_struct_or_enum_or_pointer(run: RunF
 struct Point { x: i32, y: i32 }
 enum Shape { Dot, Ring(i32) }
 fn swap<T>(a: *T, b: *T) -> void {
-    let t: T = *a;
-    *a = *b;
-    *b = t;
+    let t: T = copy *a;
+    *a = copy *b;
+    *b = move t;
 }
 fn size_of_it<T>(x: T) -> usize { return sizeof(T); }
 fn main() -> i32 {
@@ -131,7 +131,7 @@ fn main() -> i32 {
     swap(&n, &m);
     println("{} {} {} {}", p.x, q.y, n, m);
     match s { Shape::Ring(v) => { println("ring {}", v); } _ => { println("dot"); } }
-    println("{} {} {}", size_of_it(1 as i64), size_of_it(p), size_of_it(&n));
+    println("{} {} {}", size_of_it(1 as i64), size_of_it(copy p), size_of_it(&n));
     return 0;
 }
 """

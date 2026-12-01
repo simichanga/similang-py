@@ -229,6 +229,29 @@ count = count + limit;        // fine
 limit = 20;                   // error: limit is constant (the fix-it offers `let`)
 ```
 
+Copying a struct or an enum is written down. A number, a bool or a pointer fits in a machine
+register, so using one just copies it. A struct or enum can be any size, so when you take one from a
+variable, a field, an element or through a pointer and use it as a value (in a `let`, an assignment,
+a call argument, a struct field, a variant payload or a `return`), say what happens to it:
+
+```
+let b: Point = copy a;       // a second Point; a is untouched
+let c: Point = move b;       // c takes it over (see below)
+let d: Point = shift(copy a);
+return move result;          // a local that is about to go away is moved out
+```
+
+A freshly built value, such as a struct literal or the result of a call, needs neither word, since
+nothing else holds it. `copy` works on anything; `move` works only on a whole local variable or
+parameter, not on a field, an element, a global or something behind a pointer (E0263). Reading a
+number out of a struct (`a.x`) is not a copy of the struct. A pattern binding in a `match` always
+copies the payload out, the one place this is implicit. In generic code a type parameter counts as
+big unless a built-in constraint like `Numeric` says it is a number, since it might turn out to be a
+struct, so `fn first<T>(p: Pair<T, T>) -> T { return copy p.first; }` has to say so. Leaving the word
+out is error E0264 with both fixes offered (`move` first for a returned local), and
+`similang fix file.simi` adds them for you. `move` is a promise checked while compiling, not a
+cleanup: nothing is freed for you.
+
 Pointers are raw, as in C: no ownership and no lifetimes, and they can be null. A pointer says
 whether you may write through it: `*const T` may only be read through, and `*mut T` may be written
 through.

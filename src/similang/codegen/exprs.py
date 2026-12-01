@@ -117,6 +117,8 @@ class ExprMixin(CodeGenBase):
                 return ir.Constant(self._lltype(e.ty), None)
             case A.SizeOf():
                 return self._sizeof(e)
+            case A.Transfer():  # copy and move differ only for the checker: both read the value
+                return self._expr(e.operand)
             case A.AddrOf():
                 assert isinstance(e.operand, A.Name | A.Index | A.FieldAccess | A.Deref)
                 return self._place_ptr(e.operand)

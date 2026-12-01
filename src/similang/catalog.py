@@ -354,6 +354,21 @@ fields (`const p: Point` means `p.x = 1` is an error) and the elements of a cons
 A `*const T` can only be read through. A `*mut T` may be written through, and can be given to code
 that expects a `*const T` without any ceremony. Going the other way adds permission, so it has to be
 written: `p as *mut T`.""",
+    "E0263": """Moving something that can't be moved.
+
+`move x` hands a whole local variable or parameter over to someone else. A field, an element, a global
+or something behind a pointer can't be moved out of, because that would leave a hole in what it came
+from. `copy` works on anything.""",
+    "E0264": """A struct or enum copied without saying how.
+
+A number, a bool or a pointer fits in a machine register and is simply copied. A struct or enum can be
+any size, so using one that you took from a variable, field, element or pointer says what happens to it:
+
+    let b: Point = copy a;      // a second Point; a is untouched
+    let c: Point = move a;      // c takes it over; a can't be used until assigned again
+    return move result;         // a local about to disappear
+
+A newly built value (a struct literal, a function's result) needs neither.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write
@@ -428,6 +443,14 @@ An earlier arm, or an earlier `_`, already handles every case this pattern could
     let q: *const i32 = &x;    // read-only
 
 Say which, so it is clear whether the pointer can change what it points to.""",
+    "W0006": """A struct or enum copied without saying how.
+
+The same rule as E0264, reported as a warning. `similang fix` adds `copy` (or `move` for a returned
+local) for you.""",
+    "W0007": """copy or move of a value that is already new.
+
+`copy Point { x: 1 }` or `copy make()` copies nothing: the value was just built and nothing else holds it.
+Remove the word.""",
     "W0002": """An expression's result is never used.
 
     1 + 2;     // computes a value and throws it away

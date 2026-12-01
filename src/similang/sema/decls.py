@@ -450,6 +450,7 @@ class DeclMixin(CheckerBase):
 
     def _function(self, fn: A.Function) -> None:
         self.function = fn
+        errors_before = len(self.diags.errors)
         if isinstance(fn.ret, ArrayType):
             self.error("E0219", "functions can't return arrays; pass one in and fill it instead", fn.ret_span).primary(
                 "can't return an array"
@@ -460,6 +461,8 @@ class DeclMixin(CheckerBase):
             p.sym = self.scopes.declare(A.Symbol(p.name, A.SymbolKind.PARAM, p.ty, p.span, mutable=p.mutable))
         self._block(fn.body, new_scope=False)
         self.scopes.pop()
+        if len(self.diags.errors) == errors_before:  # a function that already has errors would only get noise
+            self._check_transfers(fn)
         if fn.ret is not Type.VOID and not always_returns(fn.body):
             diag = self.error(
                 "E0206",

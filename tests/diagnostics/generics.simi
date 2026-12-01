@@ -18,7 +18,7 @@ fn plus_one<T: Numeric>(a: T) -> T {
 }
 
 fn pick<T: Ordred>(a: T) -> T {
-    return a;
+    return move a;
 }
 
 fn main() -> i32 {
