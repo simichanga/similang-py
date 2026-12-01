@@ -277,6 +277,35 @@ so `sizeof(struct { i8, i64 })` is 16.
 Memory from `malloc` is yours to free, once; a pointer used after `free`, or freed twice,
 is as undefined as in C, and the checks that would catch it are not built.
 
+A program can be split across files. An import comes first in a file and names another
+file by a path relative to it; the module is then reached as `name::item`, where the name
+is the file's name unless `as` gives another:
+
+```
+import "util.simi";
+import "geometry/shapes.simi" as shapes;
+
+fn main() -> i32 {
+    println("{} {}", util::twice(21), shapes::area(3, 4));
+    return 0;
+}
+```
+
+```
+// util.simi
+pub fn twice(x: i32) -> i32 { return x * 2; }
+fn helper() -> i32 { return 1; }        // private: only util.simi can call it
+```
+
+Everything in a module is private unless marked `pub`, which applies to functions and
+globals (a `pub let` can be read and assigned from outside). Each module's names are its
+own, so two files can both have a private `helper` or `counter` without clashing. A file
+imported from several places is loaded once and shared; a cycle of imports, a missing file
+and an imported file's own errors are reported with the file and line they belong to.
+A module's `main`, if it has one, is just a private function. Types declared in another
+module can't be named yet (`shapes::Point`), so for now modules share functions and
+globals; that comes next.
+
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 
 - Integer arithmetic wraps. `x / 0` and `x % 0` stop the program with

@@ -82,6 +82,8 @@ class T(Enum):
     ENUM = auto()
     NULL = auto()
     EXTERN = auto()
+    IMPORT = auto()
+    PUB = auto()
     SIZEOF = auto()
     MATCH = auto()
 
@@ -109,6 +111,8 @@ KEYWORDS: dict[str, T] = {
     "enum": T.ENUM,
     "null": T.NULL,
     "extern": T.EXTERN,
+    "import": T.IMPORT,
+    "pub": T.PUB,
     "sizeof": T.SIZEOF,
     "match": T.MATCH,
 }

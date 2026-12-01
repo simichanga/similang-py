@@ -67,6 +67,11 @@ class Scopes:
             ).help("pick another name")
         scope = self.stack[-1]
         prev = scope.get(sym.name)
+        if prev is None and len(self.stack) <= 2:
+            # a module-level name: builtins live in a scope of their own below it
+            builtin = self.stack[0].get(sym.name)
+            if builtin is not None and sym.name not in SOFT_BUILTINS:
+                prev = builtin
         if prev is None or (prev.kind is A.SymbolKind.BUILTIN and sym.name in SOFT_BUILTINS):
             scope[sym.name] = sym
         elif prev.kind is A.SymbolKind.BUILTIN:

@@ -13,6 +13,11 @@ def known(span: Span, fallback: Span) -> Span:
     return span if span.line > 0 else fallback
 
 
+def mangle(module: str, name: str) -> str:
+    """The program-wide name of a top-level item: plain for the root module, `module.name` for the others."""
+    return name if module == "" else f"{module}.{name}"
+
+
 def place_root(e: A.Expr) -> A.Name | None:
     """The variable a place such as `a`, `a[i]` or `p.q.x` ultimately belongs to, if there is one."""
     while isinstance(e, A.FieldAccess):
@@ -29,6 +34,12 @@ class CheckerBase:
         self.function: A.Function | None = None
         self.structs: dict[str, A.StructDecl] = {}
         self.enums: dict[str, A.EnumDecl] = {}
+        # modules: the one being checked, what each imports, and each one's own top-level names
+        self.module = ""
+        self.infos: dict[str, A.ModuleInfo] = {}
+        self.module_scopes: dict[str, dict[str, A.Symbol]] = {}
+        self.type_scope: dict[str, dict[str, str]] = {}  # module -> source name -> struct/enum key
+        self.externs: dict[str, A.Symbol] = {}  # C functions already declared, shared by every module
         self.loop_depth = 0
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:
@@ -47,6 +58,9 @@ class CheckerBase:
         raise NotImplementedError
 
     def _default(self, expr: A.Expr) -> Ty:
+        raise NotImplementedError
+
+    def _type_key(self, name: str) -> str | None:
         raise NotImplementedError
 
     def _resolve(self, ty: Ty, span: Span) -> Ty:

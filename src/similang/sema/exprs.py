@@ -151,8 +151,35 @@ class ExprMixin(CheckerBase):
 
     # ---- names and places ----
 
+    def _module_symbol(self, alias: str, name: str, span: Span) -> A.Symbol | None:
+        """`name` as exported by the module this file imported as `alias`; None, after saying why, if it isn't."""
+        imp = self.infos[self.module].imports.get(alias)
+        if imp is None:  # the parser only produces a qualified name for an alias it has seen
+            return None
+        target = self.module_scopes.get(imp.target, {})
+        sym = target.get(name)
+        if sym is None:
+            diag = self.error("E0243", f"module '{alias}' has no item named '{name}'", span).primary("not found")
+            near = similar_name(name, [n for n, s in target.items() if s.public])
+            if near:
+                diag.suggest(span, near, f"did you mean '{alias}::{near}'?")
+            return None
+        if not sym.public:
+            self.error("E0244", f"'{name}' is private to module '{alias}'", span).primary(
+                "not visible from here"
+            ).secondary(sym.span, "declared here without `pub`").help(
+                f"write `pub` before the declaration to export it from {alias}"
+            )
+            return None
+        return sym
+
     def _variable(self, name: A.Name) -> Ty:
-        sym = self.scopes.lookup(name.name)
+        if name.module is not None:
+            sym = self._module_symbol(name.module, name.name, name.span)
+            if sym is None:
+                return Type.ERROR
+        else:
+            sym = self.scopes.lookup(name.name)
         if sym is None:
             diag = self.error("E0200", f"undefined variable '{name.name}'", name.span).primary(
                 "not found in this scope"
@@ -289,7 +316,8 @@ class ExprMixin(CheckerBase):
         return found.ty
 
     def _struct_lit(self, e: A.StructLit) -> Ty:
-        decl = self.structs.get(e.name)
+        key = self._type_key(e.name)
+        decl = self.structs.get(key) if key is not None else None
         for init in e.fields:
             self._expr(init.value)
         if decl is None:
@@ -329,7 +357,8 @@ class ExprMixin(CheckerBase):
     def _variant(self, e: A.VariantExpr) -> Ty:
         for arg in e.args:
             self._expr(arg)
-        decl = self.enums.get(e.enum)
+        key = self._type_key(e.enum)
+        decl = self.enums.get(key) if key is not None else None
         if decl is None:
             self._resolve(NamedType(e.enum), e.enum_span)
             return Type.ERROR
@@ -658,9 +687,11 @@ class ExprMixin(CheckerBase):
         return False
 
     def _call(self, e: A.Call) -> Ty:
-        sym = self.scopes.lookup(e.callee)
+        sym = self.scopes.lookup(e.callee) if e.module is None else self._module_symbol(e.module, e.callee, e.span)
         for arg in e.args:
             self._expr(arg)
+        if e.module is not None and sym is None:
+            return Type.ERROR
         if sym is None:
             diag = self.error("E0201", f"undefined function '{e.callee}'", e.span).primary("not found in this scope")
             near = similar_name(
@@ -700,15 +731,17 @@ class ExprMixin(CheckerBase):
             ).secondary(sym.span, f"'{e.callee}' is declared here")
             return Type.ERROR
         e.sym = sym
+        shown = e.callee if e.module is None else f"{e.module}::{e.callee}"
+        e.callee = sym.name  # the program-wide name, which is what the rest of the compiler keys on
         if len(e.args) != len(sym.params):
             diag = self.error(
-                "E0205", f"'{e.callee}' takes {len(sym.params)} argument(s), {len(e.args)} given", e.span
+                "E0205", f"'{shown}' takes {len(sym.params)} argument(s), {len(e.args)} given", e.span
             ).primary(f"expected {len(sym.params)} argument(s), found {len(e.args)}")
             for extra in e.args[len(sym.params) :]:
                 diag.secondary(extra.span, "unexpected argument")
-            diag.secondary(sym.span, f"'{e.callee}' is defined here")
+            diag.secondary(sym.span, f"'{shown}' is defined here")
             return sym.ty
         for i, (arg, pty) in enumerate(zip(e.args, sym.params, strict=True)):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
-            e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{e.callee}'", because)
+            e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)
         return sym.ty

@@ -48,6 +48,8 @@ def _tree(node: Any) -> Any:
     """The syntax tree as plain JSON-able data, for dump ast."""
     if isinstance(node, list):
         return [_tree(n) for n in node]
+    if isinstance(node, dict):
+        return {str(k): _tree(v) for k, v in node.items()}
     if isinstance(node, Enum | Span):
         return str(node)
     if is_dataclass(node) and not isinstance(node, type):

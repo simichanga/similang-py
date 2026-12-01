@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -19,8 +19,7 @@ import llvmlite.binding as llvm
 from similang import ast as A
 from similang.codegen import COUNTERS, START_FUNCTION, Options, generate
 from similang.diagnostics import CompileError, Diagnostics, SourceMap
-from similang.lexer import tokenize
-from similang.parser import parse
+from similang.modules import load_program, read_file
 from similang.passes import run_sequence
 from similang.pgo import Decisions, Objective, Pipeline, decide, force_inlining
 from similang.profile import AppliedProfile, ProbeMap, Profile
@@ -72,17 +71,13 @@ def target_machine(opt_level: int = 2, jit: bool = False) -> llvm.TargetMachine:
     return target.create_target_machine(opt=opt_level, reloc="pic", codemodel="jitdefault" if jit else "small")
 
 
-def frontend(source: str, filename: str = "<input>") -> Compilation:
-    """Lex, parse and check. Raises CompileError if anything is wrong."""
+def frontend(source: str, filename: str = "<input>", read: Callable[[Path], str] = read_file) -> Compilation:
+    """Load (with the files it imports), lex, parse and check. Raises CompileError if anything is wrong.
+
+    Imports are paths relative to `filename`; `read` fetches a file's text and is how tests supply modules.
+    """
     comp = Compilation(source, filename)
-    file = comp.sources.add(filename, source)
-    tokens = tokenize(source, comp.diagnostics, file)
-    if comp.diagnostics.has_errors():
-        # a broken token stream would only make the parser invent errors
-        raise CompileError(comp.diagnostics, comp.sources)
-    program = parse(tokens, comp.diagnostics)
-    if comp.diagnostics.has_errors():
-        raise CompileError(comp.diagnostics, comp.sources)
+    program, comp.source = load_program(source, filename, comp.sources, comp.diagnostics, read)
     check(program, comp.diagnostics)
     if comp.diagnostics.has_errors():
         raise CompileError(comp.diagnostics, comp.sources)

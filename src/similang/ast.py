@@ -23,6 +23,13 @@ class SymbolKind(Enum):
     BUILTIN = auto()
 
 
+class ItemInfo:
+    """Which module a top-level item belongs to ("" is the file being compiled) and whether it is `pub`."""
+
+    module: str = ""
+    public: bool = False
+
+
 @dataclass(eq=False, slots=True)
 class Symbol:
     name: str
@@ -31,6 +38,7 @@ class Symbol:
     span: Span
     params: list[Ty] = field(default_factory=list)
     param_spans: list[Span] = field(default_factory=list)  # where each parameter is declared
+    public: bool = False  # usable from other modules
 
     @property
     def is_variable(self) -> bool:
@@ -70,6 +78,7 @@ class StrLit(Expr):
 class Name(Expr):
     name: str
     sym: Symbol | None = field(default=None, kw_only=True)
+    module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::name`
 
 
 @dataclass(eq=False)
@@ -92,6 +101,7 @@ class Call(Expr):
     callee: str
     args: list[Expr]
     sym: Symbol | None = field(default=None, kw_only=True)
+    module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::f(...)`
     # print and println: (C format string, how each argument is converted), set by sema
     plan: tuple[str, tuple[str, ...]] | None = field(default=None, kw_only=True)
 
@@ -255,7 +265,7 @@ class Block(Stmt):
 
 
 @dataclass(eq=False)
-class Let(Stmt):
+class Let(Stmt, ItemInfo):
     name: str
     declared: Ty
     init: Expr
@@ -341,7 +351,7 @@ class Param:
 
 
 @dataclass(eq=False)
-class Function:
+class Function(ItemInfo):
     name: str
     params: list[Param]
     ret: Ty
@@ -362,7 +372,7 @@ class FieldDecl:
 
 
 @dataclass(eq=False)
-class StructDecl:
+class StructDecl(ItemInfo):
     name: str
     fields: list[FieldDecl]
     span: Span
@@ -385,7 +395,7 @@ class VariantDecl:
 
 
 @dataclass(eq=False)
-class EnumDecl:
+class EnumDecl(ItemInfo):
     name: str
     variants: list[VariantDecl]
     span: Span
@@ -405,7 +415,7 @@ class EnumDecl:
 
 
 @dataclass(eq=False)
-class ExternFn:
+class ExternFn(ItemInfo):
     """extern "C" fn name(params) -> T;  a function the linker finds elsewhere, such as in libc."""
 
     name: str
@@ -422,9 +432,30 @@ Item = Function | Let | StructDecl | EnumDecl | ExternFn
 
 
 @dataclass(eq=False)
+class Import:
+    """import "path.simi" as alias;  The alias is how this file names the module: alias::item."""
+
+    path: str
+    alias: str
+    span: Span
+    path_span: Span = field(default=NO_SPAN, kw_only=True)
+    alias_span: Span = field(default=NO_SPAN, kw_only=True)
+    target: str = field(default="", kw_only=True)  # the module id the loader found for it
+
+
+@dataclass(eq=False)
+class ModuleInfo:
+    id: str  # "" for the file being compiled; names every item of another module
+    path: str  # for messages
+    imports: dict[str, Import] = field(default_factory=dict)  # alias -> import
+
+
+@dataclass(eq=False)
 class Program:
     items: list[Item]
     span: Span = NO_SPAN
+    imports: list[Import] = field(default_factory=list)  # the imports of the file just parsed
+    modules: dict[str, ModuleInfo] = field(default_factory=dict)
 
     @property
     def functions(self) -> list[Function]:

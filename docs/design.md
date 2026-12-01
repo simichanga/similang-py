@@ -99,7 +99,9 @@ Each phase lands green in CI before the next one starts.
    fields live in a struct table beside the checker and the code generator rather than in
    the type, so a type can later refer to itself through a pointer. Still to come for
    structs: array fields, arrays of structs, struct globals and `==`.
-4. **Modules and interop.** `import`, visibility with `pub`, `extern "C"` (done: scalars and
+4. **Modules and interop.** `import "path" as name;` with qualified `name::item` access and
+   `pub` (done for functions and globals; qualified types, struct literals, enum variants and
+   patterns are next), `extern "C"` (done: scalars and
    pointers, with `sizeof`, enough to call malloc and free) and inline assembly. Extern signatures are limited to scalars and pointers
    until struct passing by value is lowered per platform ABI.
 5. **Generics.** Needed so containers can be written in similang. Functions and

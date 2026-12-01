@@ -11,8 +11,10 @@ can underline exactly what is wrong.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import PurePosixPath
 from typing import NoReturn
 
 from similang import ast as A
@@ -79,6 +81,8 @@ class Parser:
         self.diags = diags
         # true while parsing an if/while condition, where `x {` starts the block, not a struct literal
         self.no_struct = False
+        self.aliases: dict[str, A.Import] = {}  # module aliases this file has imported
+        self.imports: list[A.Import] = []
 
     # ---- token helpers ----
 
@@ -147,7 +151,7 @@ class Parser:
     def _sync_item(self) -> None:
         depth = 0
         while not self._at(T.EOF):
-            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM, T.EXTERN):
+            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM, T.EXTERN, T.IMPORT, T.PUB):
                 return
             if self._at(T.LBRACE):
                 depth += 1
@@ -162,16 +166,29 @@ class Parser:
         while not self._at(T.EOF):
             start = self.pos
             try:
+                public = self._accept(T.PUB) is not None
+                if self._at(T.IMPORT):
+                    if public:
+                        self._fail(
+                            "an import can't be `pub`",
+                            self.tok.span,
+                            code="E0111",
+                            label="imports are private to the file",
+                            help="each file imports what it uses; remove `pub`",
+                        )
+                    self._import(late=bool(items))
+                    continue
+                item: A.Item
                 if self._at(T.FN):
-                    items.append(self._function())
+                    item = self._function()
                 elif self._at(T.LET):
-                    items.append(self._let())
+                    item = self._let()
                 elif self._at(T.STRUCT):
-                    items.append(self._struct())
+                    item = self._struct()
                 elif self._at(T.ENUM):
-                    items.append(self._enum())
+                    item = self._enum()
                 elif self._at(T.EXTERN):
-                    items.append(self._extern())
+                    item = self._extern()
                 else:
                     self._fail(
                         f"expected 'fn', 'struct', 'enum', 'extern' or 'let' at top level, found {self.tok.describe()}",
@@ -182,11 +199,13 @@ class Parser:
                             "'enum Name { Variant(T) }' or 'let name: T = value;'"
                         ),
                     )
+                item.public = public
+                items.append(item)
             except ParseError:
                 if self.pos == start:
                     self._advance()
                 self._sync_item()
-        return A.Program(items)
+        return A.Program(items, imports=self.imports)
 
     def _type(self) -> Ty:
         """int | float | bool | str | void | [T; N] | [T] (parameters only)."""
@@ -239,6 +258,40 @@ class Parser:
                 break
         end = self._expect(T.RBRACE, "'}' at the end of the struct")
         return A.StructDecl(name.text, fields, start.span.to(end.span), name_span=name.span)
+
+    def _import(self, late: bool) -> None:
+        """import "path.simi"; or import "path.simi" as name;"""
+        start = self._expect(T.IMPORT, "'import'")
+        path_tok = self._expect(T.STRING, 'a file path, like "util.simi"')
+        assert isinstance(path_tok.value, str)
+        alias_tok = self._accept(T.AS) and self._expect(T.IDENT, "a name for the module after 'as'")
+        end = self._expect(T.SEMICOLON, "';' after the import")
+        stem = PurePosixPath(path_tok.value.replace("\\", "/")).stem
+        alias = alias_tok.text if alias_tok else stem
+        span = start.span.to(end.span)
+        if late:
+            self.diags.error("imports must come before everything else in the file", span, "E0111").primary(
+                "this import comes too late"
+            ).help("move it to the top, above the first fn, struct, enum, extern or let")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", alias):
+            self.diags.error(f"can't use '{alias}' as the name of a module", path_tok.span, "E0111").primary(
+                "not a valid name"
+            ).help('give it one: import "' + path_tok.value + '" as name;')
+            return
+        if alias in self.aliases:
+            self.diags.error(f"the name '{alias}' is already used by another import", span, "E0111").primary(
+                "used again here"
+            ).secondary(self.aliases[alias].span, "first used here").help("rename one with `as`")
+            return
+        imp = A.Import(
+            path_tok.value,
+            alias,
+            span,
+            path_span=path_tok.span,
+            alias_span=alias_tok.span if alias_tok else path_tok.span,
+        )
+        self.aliases[alias] = imp
+        self.imports.append(imp)
 
     def _extern(self) -> A.ExternFn:
         """extern "C" fn name(a: T, b: U) -> R;"""
@@ -566,6 +619,13 @@ class Parser:
                 return A.SizeOf(tok.span.to(close.span), ty, type_span=ty_span)
             case T.TRUE | T.FALSE:
                 return A.BoolLit(tok.span, tok.kind is T.TRUE)
+            case T.IDENT if self._at(T.COLONCOLON) and tok.text in self.aliases:
+                self._advance()
+                member = self._expect(T.IDENT, f"a name from module '{tok.text}'")
+                if self._accept(T.LPAREN):
+                    call_args = self._arguments()
+                    return A.Call(tok.span.to(self.prev.span), member.text, call_args, module=tok.text)
+                return A.Name(tok.span.to(member.span), member.text, module=tok.text)
             case T.IDENT if self._at(T.COLONCOLON):
                 self._advance()
                 variant = self._expect(T.IDENT, "a variant name")

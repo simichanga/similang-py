@@ -79,6 +79,22 @@ type, and no body:
     extern "C" fn malloc(size: usize) -> *u8;
 
 Only the "C" calling convention exists.""",
+    "E0109": """An import cycle.
+
+Modules can't import each other, directly or through others, because each has to be loaded
+before the one that uses it. Move what both files need into a third file that imports neither.""",
+    "E0110": """An imported file can't be read.
+
+    import "util.simi";
+
+The path is relative to the file that contains the import. Check the spelling and the directory.""",
+    "E0111": """An import that isn't well formed.
+
+    import "geometry/shapes.simi";             // used as shapes::area(...)
+    import "geometry/shapes.simi" as geo;      // used as geo::area(...)
+
+Imports come first in a file, before any fn, struct, enum, extern or let. The name of a module is
+the file's name unless `as` gives another, and must be a valid name and not used twice.""",
     "E0200": """A variable name isn't defined here.
 
 Declare it before use with `let name: type = value;`, or check the spelling. The
@@ -239,6 +255,23 @@ use i32 for small integers.""",
 
 `sizeof(T)` gives the size in bytes of a number, bool, pointer, struct or enum, as a usize. Arrays,
 strings and void have no single size to ask for.""",
+    "E0243": """A module has no such item.
+
+`module::name` looks `name` up among the items of the file imported as `module`. Check the spelling,
+and that the item is declared there.""",
+    "E0244": """An item that isn't public.
+
+Everything in a module is private to it unless declared `pub`:
+
+    pub fn area(r: f64) -> f64 { ... }     // other files can call util::area
+    fn helper() -> void { ... }            // only util itself can call this""",
+    "E0245": """Two modules declare the same C function differently.
+
+Each module that calls a C function declares it with `extern "C"`. Declaring the same function in
+several modules is fine as long as every declaration has the same parameters and return type.""",
+    "E0246": """A module's name is also a type's name.
+
+`name::item` would be ambiguous between the module and the enum. Rename the import with `as`, or the type.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

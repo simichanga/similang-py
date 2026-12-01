@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Span
-from similang.sema.base import CheckerBase, known
+from similang.sema.base import CheckerBase, known, mangle
 from similang.sema.flow import always_returns, is_zero_literal
 from similang.sema.names import similar_name
 from similang.types import (
@@ -28,6 +28,10 @@ class DeclMixin(CheckerBase):
     def check(self, program: A.Program) -> None:
         self.scopes.push()
         self.scopes.define_builtins()
+        self.infos = program.modules or {"": A.ModuleInfo("", "")}
+        for module_id in self.infos:
+            self.module_scopes[module_id] = {}
+            self.type_scope[module_id] = {}
 
         self._declare_types(program)
 
@@ -36,6 +40,7 @@ class DeclMixin(CheckerBase):
         for item in program.items:
             if isinstance(item, A.StructDecl | A.EnumDecl):
                 continue
+            self._enter(item.module)
             if isinstance(item, A.ExternFn):
                 self._extern(item)
                 continue
@@ -48,14 +53,33 @@ class DeclMixin(CheckerBase):
                 params: list[Ty] = [p.ty for p in item.params]
                 span = known(item.name_span, item.span)
                 symbol = A.Symbol(
-                    item.name, A.SymbolKind.FUNCTION, item.ret, span, params, [p.span for p in item.params]
+                    item.name,
+                    A.SymbolKind.FUNCTION,
+                    item.ret,
+                    span,
+                    params,
+                    [p.span for p in item.params],
+                    public=item.public,
                 )
                 item.sym = self.scopes.declare(symbol)
+                item.name = item.sym.name = mangle(item.module, item.name)
 
         self._check_main(program)
         for fn in program.functions:
+            self._enter(fn.module)
             self._function(fn)
+        del self.scopes.stack[1:]
         self.scopes.pop()
+
+    def _enter(self, module: str) -> None:
+        """Check the following items as part of `module`: its names are in scope, and its imports apply."""
+        self.module = module
+        del self.scopes.stack[1:]
+        self.scopes.stack.append(self.module_scopes[module])
+
+    def _type_key(self, name: str) -> str | None:
+        """The key of the struct or enum a name means in the module being checked, if it is one."""
+        return self.type_scope[self.module].get(name)
 
     def _resolve(self, ty: Ty, span: Span) -> Ty:
         """A written type name made definite: the struct or enum it names, or Type.ERROR (after saying why)."""
@@ -69,12 +93,11 @@ class DeclMixin(CheckerBase):
             return Type.ERROR if inner is Type.ERROR else PointerType(inner)
         if not isinstance(ty, NamedType):
             return ty
-        if ty.name in self.structs:
-            return StructType(ty.name)
-        if ty.name in self.enums:
-            return EnumType(ty.name)
+        key = self._type_key(ty.name)
+        if key is not None:
+            return StructType(key) if key in self.structs else EnumType(key)
         diag = self.error("E0227", f"unknown type '{ty.name}'", span).primary("not a type")
-        near = similar_name(ty.name, [*self.structs, *self.enums, *TYPE_NAMES])
+        near = similar_name(ty.name, [*self.type_scope[self.module], *TYPE_NAMES])
         if near:
             diag.suggest(span, near, f"a type with a similar name exists: '{near}'")
         else:
@@ -88,19 +111,30 @@ class DeclMixin(CheckerBase):
     def _declare_types(self, program: A.Program) -> None:
         for decl in self._type_decls(program):
             span = known(decl.name_span, decl.span)
-            earlier = self.structs.get(decl.name) or self.enums.get(decl.name)
-            if earlier is not None:
+            scope = self.type_scope[decl.module]
+            if decl.name in scope:
+                earlier = self.structs.get(scope[decl.name]) or self.enums[scope[decl.name]]
                 self.error("E0229", f"type '{decl.name}' is already defined", span).primary(
                     "defined a second time"
                 ).secondary(known(earlier.name_span, earlier.span), "first defined here")
                 continue
+            key = mangle(decl.module, decl.name)
+            scope[decl.name] = key
             if isinstance(decl, A.StructDecl):
-                self.structs[decl.name] = decl
+                self.structs[key] = decl
             else:
-                self.enums[decl.name] = decl
+                self.enums[key] = decl
+            decl.name = key  # from here on the struct or enum is known by its program-wide name
+        for module_id, info in self.infos.items():
+            for alias, imp in info.imports.items():
+                if alias in self.type_scope[module_id]:
+                    self.error("E0246", f"'{alias}' is both a module and a type in this file", imp.span).primary(
+                        "the import's name clashes with a type"
+                    ).help("rename the import with `as`, or the type")
         for enum in program.enums:
             if self.enums.get(enum.name) is not enum:
                 continue
+            self.module = enum.module
             seen_variants: dict[str, A.VariantDecl] = {}
             for v in enum.variants:
                 if v.name in seen_variants:
@@ -112,6 +146,9 @@ class DeclMixin(CheckerBase):
                     span = v.payload_spans[i] if i < len(v.payload_spans) else v.span
                     v.payload[i] = self._check_member(self._resolve(ty, span), span, "a variant's value")
         for decl in program.structs:
+            if self.structs.get(decl.name) is not decl:
+                continue
+            self.module = decl.module
             seen: dict[str, A.FieldDecl] = {}
             for f in decl.fields:
                 f.ty = self._resolve(f.ty, known(f.type_span, f.span))
@@ -172,8 +209,24 @@ class DeclMixin(CheckerBase):
         if item.ret is not Type.VOID:
             self._check_c_type(item.ret, known(item.ret_span, item.span), "the return type")
         params: list[Ty] = [p.ty for p in item.params]
-        symbol = A.Symbol(item.name, A.SymbolKind.FUNCTION, item.ret, span, params, [p.span for p in item.params])
+        existing = self.externs.get(item.name)
+        if existing is not None and item.name not in self.scopes.stack[-1]:
+            # another module declared this C function first: they share it, if they agree about it
+            if existing.params != params or existing.ty != item.ret:
+                self.error("E0245", f"extern function '{item.name}' is declared differently elsewhere", span).primary(
+                    "this declaration disagrees"
+                ).secondary(existing.span, "declared here").help(
+                    "every module that declares the same C function must give the same signature"
+                )
+            self.scopes.stack[-1][item.name] = existing
+            existing.public = existing.public or item.public
+            item.sym = existing
+            return
+        symbol = A.Symbol(
+            item.name, A.SymbolKind.FUNCTION, item.ret, span, params, [p.span for p in item.params], public=item.public
+        )
         item.sym = self.scopes.declare(symbol)
+        self.externs.setdefault(item.name, item.sym)
 
     def _check_c_type(self, ty: Ty, span: Span, what: str) -> None:
         if ty is Type.ERROR or isinstance(ty, PointerType) or ty in self.C_SCALARS:
@@ -224,7 +277,8 @@ class DeclMixin(CheckerBase):
             because = (let.type_span, "expected due to this type") if let.type_span.line else None
             let.init = self._coerce(let.init, let.declared, f"global '{let.name}'", because)
         span = known(let.name_span, let.span)
-        let.sym = self.scopes.declare(A.Symbol(let.name, A.SymbolKind.GLOBAL, let.declared, span))
+        let.sym = self.scopes.declare(A.Symbol(let.name, A.SymbolKind.GLOBAL, let.declared, span, public=let.public))
+        let.name = let.sym.name = mangle(let.module, let.name)
 
     def _check_storable(self, ty: Ty, span: Span, *, param: bool = False) -> None:
         if ty is Type.VOID:
@@ -334,7 +388,9 @@ class DeclMixin(CheckerBase):
         self.scopes.pop()
         if fn.ret is not Type.VOID and not always_returns(fn.body):
             diag = self.error(
-                "E0206", f"'{fn.name}' can reach the end without returning a value", known(fn.body.end_span, fn.span)
+                "E0206",
+                f"'{fn.name.replace('.', '::')}' can reach the end without returning a value",
+                known(fn.body.end_span, fn.span),
             ).primary(f"reaches the end without returning a value of type {fn.ret}")
             if fn.ret_span.line:
                 diag.secondary(fn.ret_span, f"expected {fn.ret} because of this return type")

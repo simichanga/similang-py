@@ -40,6 +40,8 @@ class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, Runtim
 
         for ext in program.externs:
             assert ext.sym is not None
+            if ext.sym in self.functions:
+                continue  # another module declared the same C function
             fnty = ir.FunctionType(self._lltype(ext.ret), [self._lltype(p.ty) for p in ext.params])
             self.functions[ext.sym] = ir.Function(self.module, fnty, name=ext.name)  # external linkage
 

@@ -127,7 +127,7 @@ class StructType:
     name: str
 
     def __str__(self) -> str:
-        return self.name
+        return self.name.replace(".", "::")  # a type from module geom is geom.Point inside, geom::Point to read
 
     is_numeric = False
     is_literal = False
@@ -140,7 +140,7 @@ class EnumType:
     name: str
 
     def __str__(self) -> str:
-        return self.name
+        return self.name.replace(".", "::")
 
     is_numeric = False
     is_literal = False

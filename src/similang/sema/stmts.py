@@ -125,7 +125,7 @@ class StmtMixin(CheckerBase):
     def _pattern(self, pat: A.Pattern, decl: A.EnumDecl, covered: set[str], wildcard: bool) -> list[Ty]:
         """Check one variant pattern against the enum being matched; returns the payload types it binds."""
         assert pat.variant is not None
-        if pat.enum != decl.name:
+        if self._type_key(pat.enum or "") != decl.name:
             self.error(
                 "E0234", f"pattern is for {pat.enum}, but the value being matched is a {decl.name}", pat.span
             ).primary(f"expected {decl.name}::...")
