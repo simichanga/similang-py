@@ -553,7 +553,7 @@ class GenericMixin(CheckerBase):
             decl = self.structs.get(bound.name) if isinstance(bound, StructType) else None
             for init in e.fields:
                 found = decl.field(init.name) if decl is not None else None
-                self._expr_hint(init.value, found.ty if found is not None else None)
+                self._field_value(init.value, found.ty if found is not None else None)
             if decl is None:
                 self.error("E0227", f"'{e.name}' is {bound}, which isn't a struct", span).primary("not a struct")
             return decl
@@ -576,7 +576,7 @@ class GenericMixin(CheckerBase):
             return None
         for init in e.fields:
             found = decl.field(init.name)
-            self._expr_hint(init.value, found.ty if found is not None else None)
+            self._field_value(init.value, found.ty if found is not None else None)
         return decl
 
     def _generic_struct_decl(self, e: A.StructLit, key: str, hint: Ty | None) -> A.StructDecl | None:
@@ -594,7 +594,11 @@ class GenericMixin(CheckerBase):
             self._bind_from_hint(hint, key, params, bindings)
         for init in e.fields:
             pattern = patterns.get(init.name)
-            self._expr_hint(init.value, pattern if pattern is not None and not self._has_param(pattern) else None)
+            wanted = pattern if pattern is not None and not self._has_param(pattern) else None
+            if pattern is not None and isinstance(init.value, A.ArrayLit | A.ArrayRepeat):
+                resolved = self._substitute(pattern, bindings, span)  # an array literal needs its element type now
+                wanted = None if self._has_param(resolved) else resolved
+            self._field_value(init.value, wanted)
         literals: dict[str, list[A.Expr]] = {}
         for init in e.fields:
             pattern = patterns.get(init.name)

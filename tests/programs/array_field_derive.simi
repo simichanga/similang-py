@@ -1,0 +1,25 @@
+struct Point { x: i32, y: i32 }
+impl Eq for Point;
+impl Ordered for Point;
+struct Rec { id: i32, tags: [i32; 3], pts: [Point; 2], grid: [[i32; 2]; 2] }
+impl Eq for Rec;
+impl Ordered for Rec;
+let origin: Rec = Rec { id: 7, tags: [1, 2, 3], pts: [Point { x: 0, y: 0 }, Point { x: 1, y: 1 }], grid: [[1, 2], [3, 4]] };
+
+fn main() -> i32 {
+    let a: Rec = copy origin;
+    let b: Rec = copy origin;
+    println("{} {} {}", a == b, a != b, a < b);
+    b.tags[2] = 9;
+    println("{} {} {} {}", a == b, a < b, b < a, a <= b);
+    b = copy a;
+    b.grid[1][0] = 0;
+    println("{} {} {}", a == b, b < a, a < b);
+    b = copy a;
+    b.pts[1].y = 5;
+    println("{} {} {}", a == b, a < b, b < a);
+    b = copy a;
+    b.id = 1;
+    println("{} {}", b < a, a < b);
+    return 0;
+}

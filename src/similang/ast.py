@@ -141,9 +141,9 @@ class Cast(Expr):
 
 @dataclass(eq=False)
 class Index(Expr):
-    """a[i] or a[i][j]; bounds-checked at run time. The thing indexed is a variable or an element of one."""
+    """a[i], a[i][j] or s.items[i]; bounds-checked at run time. What is indexed: a variable, element or field."""
 
-    array: Name | Index
+    array: Name | Index | FieldAccess
     index: Expr
 
 

@@ -392,6 +392,14 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         return found.ty
 
+    def _field_value(self, value: A.Expr, ty: Ty | None) -> Ty:
+        """A struct literal's field value; an array field is built from an array literal written right there."""
+        if isinstance(ty, ArrayType) and ty.length is not None and isinstance(value, A.ArrayLit | A.ArrayRepeat):
+            self._array_init(value, ty, "this field", is_global=False)
+            value.ty = ty
+            return ty
+        return self._expr_hint(value, ty)
+
     def _struct_lit(self, e: A.StructLit, hint: Ty | None = None) -> Ty:
         decl = self._struct_decl_for(e, hint)
         if decl is None:
@@ -478,18 +486,27 @@ class ExprMixin(CheckerBase):
             found = self.scopes.lookup(e.array.name)
             if found is not None and isinstance(found.ty, ParamType) and found.ty.pack:
                 return self._pack_index(e, found)
-        inner = isinstance(e.array, A.Index)
+        inner = not isinstance(e.array, A.Name)
         if isinstance(e.array, A.Index):  # a[i][j]: the first index must give an array
             arr = e.array.ty = self._index(e.array)
+            label = "that element"
+        elif isinstance(e.array, A.FieldAccess):  # s.items[i]: the field must be an array in a stored struct
+            arr = e.array.ty = self._field(e.array)
+            label = f"field '{e.array.name}'"
+            if arr is not Type.ERROR and not self._addressable(e.array):
+                self.error("E0233", "can't index an array field of a temporary value", e.span).primary(
+                    "this value isn't stored anywhere"
+                ).help("store the struct in a variable first, then index its field")
+                return Type.ERROR
         else:
             arr = self._variable(e.array)
-        label = "that element" if inner else f"'{e.array.name}'"  # type: ignore[union-attr]
+            label = f"'{e.array.name}'"
         idx = self._value(e.index)
         if arr is Type.ERROR:
             return Type.ERROR
         if isinstance(arr, PointerType) and inner:
-            self.error("E0216", "can't index through a pointer that is an element", e.span).primary(
-                "this element is a pointer"
+            self.error("E0216", "can't index through a pointer that is an element or a field", e.span).primary(
+                "this is a pointer"
             ).help("copy the pointer into a variable first, then index that")
             return Type.ERROR
         if isinstance(arr, PointerType):  # raw indexing: no length to check against

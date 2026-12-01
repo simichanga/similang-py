@@ -802,7 +802,7 @@ class Parser:
                 expr = A.FieldAccess(expr.span.to(name.span), expr, name.text, name_span=name.span)
                 continue
             if op.kind is T.LBRACKET:
-                if not isinstance(expr, A.Name | A.Index):
+                if not isinstance(expr, A.Name | A.Index | A.FieldAccess):
                     self._fail(
                         "only array variables can be indexed",
                         expr.span,

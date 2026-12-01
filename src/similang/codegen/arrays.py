@@ -56,7 +56,7 @@ class ArrayMixin(CodeGenBase):
         assert decl.length is not None
         while isinstance(init, A.Transfer):
             init = init.operand
-        if isinstance(init, A.Name | A.Index):  # copy or move of a whole array: the elements are duplicated
+        if isinstance(init, A.Name | A.Index | A.FieldAccess):  # copy or move of a whole array
             self._copy_array(base, init, decl)
         elif isinstance(init, A.ArrayLit):
             for i, el in enumerate(init.elements):
@@ -112,11 +112,10 @@ class ArrayMixin(CodeGenBase):
             storage = self.values[e.sym]
             assert isinstance(storage, ArrayStorage)
             return storage
-        assert isinstance(e, A.Index) and isinstance(e.ty, ArrayType) and e.ty.length is not None
+        assert isinstance(e, A.Index | A.FieldAccess) and isinstance(e.ty, ArrayType) and e.ty.length is not None
         zero = ir.Constant(I32, 0)
-        return ArrayStorage(
-            self.b.gep(self._element_ptr(e), [zero, zero], inbounds=True), ir.Constant(I32, e.ty.length)
-        )
+        where = self._element_ptr(e) if isinstance(e, A.Index) else self._place_ptr(e)
+        return ArrayStorage(self.b.gep(where, [zero, zero], inbounds=True), ir.Constant(I32, e.ty.length))
 
     def _copy_array(self, dest_base: ir.Value, source: A.Expr, ty: ArrayType) -> None:
         """Duplicate the whole array `source` (a variable, perhaps under `copy` or `move`) into `dest_base`."""
@@ -158,7 +157,7 @@ class ArrayMixin(CodeGenBase):
 
     def _element_ptr(self, ix: A.Index) -> ir.Value:
         """Address of a[i], after checking i against the length."""
-        if isinstance(ix.array, A.Index):  # a[i][j]: the row first, then the element in it
+        if isinstance(ix.array, A.Index | A.FieldAccess):  # a[i][j] or s.items[i]: the row or field first
             storage: ir.Value | ArrayStorage = self._array_storage(ix.array)
         else:
             assert ix.array.sym is not None

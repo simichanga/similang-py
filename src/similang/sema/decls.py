@@ -250,13 +250,34 @@ class DeclMixin(CheckerBase):
     def _check_member(self, ty: Ty, span: Span, what: str) -> Ty:
         """A type for something stored inside a struct or an enum: numbers, bools and other structs and enums."""
         if isinstance(ty, ArrayType):
-            self.error("E0219", f"{what} can't be an array yet", span).primary("an array").help(
-                "use a separate array variable alongside it"
-            )
-            return Type.ERROR
+            return self._check_array_member(ty, span, what)
         if isinstance(ty, Type) and ty is not Type.ERROR and ty not in STORABLE:
             self.error("E0219", f"{what} can't have type {ty}", span).primary(f"{ty} can't be stored here").help(
                 "the values are numbers, bools, structs and enums"
+            )
+            return Type.ERROR
+        return ty
+
+    def _check_array_member(self, ty: ArrayType, span: Span, what: str) -> Ty:
+        """An array stored in a struct: a fixed length, of something an array can hold. Enums can't hold one."""
+        if what != "a struct field":
+            self.error("E0219", f"{what} can't be an array", span).primary("an array").help(
+                "put the array in a struct and give the variant that struct"
+            )
+            return Type.ERROR
+        if ty.length is None:
+            self.error("E0219", "a struct field can't be an array view", span).primary("no length").help(
+                "give the field a length: [i32; 8]"
+            )
+            return Type.ERROR
+        if not self._element_ok(ty.element) or ty.length < 1:
+            self.error("E0219", f"a struct field can't be {ty}", span).primary("not a valid array").help(
+                "array elements are numbers, bools, pointers, structs, enums and arrays, and the length is at least 1"
+            )
+            return Type.ERROR
+        if ty.length * _inner_length(ty.element) > MAX_LOCAL_ARRAY:
+            self.error("E0221", f"an array field is limited to {MAX_LOCAL_ARRAY} elements", span).primary(
+                f"{ty.length * _inner_length(ty.element)} elements is too many"
             )
             return Type.ERROR
         return ty
@@ -272,6 +293,8 @@ class DeclMixin(CheckerBase):
         else:
             members = [t for v in decl.variants for t in v.payload]
         for ty in members:
+            while isinstance(ty, ArrayType):  # an array of the type holds it just as much
+                ty = ty.element
             if isinstance(ty, StructType | EnumType) and (ty.name == root or self._contains(root, ty.name, visiting)):
                 return True
         return False
@@ -398,6 +421,11 @@ class DeclMixin(CheckerBase):
         elif isinstance(e, A.VariantExpr) and e.call_sym is None and e.const_target is None and e.decl is not None:
             for arg in e.args:
                 self._require_constant(arg)
+        elif isinstance(e, A.ArrayLit):
+            for element in e.elements:
+                self._require_constant(element)
+        elif isinstance(e, A.ArrayRepeat):
+            self._require_constant(e.value)
         elif not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit | A.TypeConst | A.NullLit):
             self.error("E0217", "a global must be initialised with literals", e.span).primary("not a literal").help(
                 "a global struct or enum is built from literals, struct literals and enum variants; "
@@ -538,7 +566,7 @@ class DeclMixin(CheckerBase):
     def _is_place_value(e: A.Expr) -> bool:
         while isinstance(e, A.Transfer):
             e = e.operand
-        return isinstance(e, A.Name | A.Index)
+        return isinstance(e, A.Name | A.Index | A.FieldAccess)
 
     def _nested_literal(self, el: A.Expr, elem: Ty, what: str) -> bool:
         """An element that is itself an array literal, `[[1, 2], [3, 4]]`: check it as an array of its own."""

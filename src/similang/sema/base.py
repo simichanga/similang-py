@@ -182,6 +182,14 @@ class CheckerBase:
     def _is_place(e: A.Expr) -> bool:
         raise NotImplementedError
 
+    def _field_value(self, value: A.Expr, ty: Ty | None) -> Ty:
+        raise NotImplementedError
+
+    def _array_init(
+        self, init: A.Expr, declared: ArrayType, name: str, type_span: Span = NO_SPAN, *, is_global: bool
+    ) -> None:
+        raise NotImplementedError
+
     def _forward_pack(self, e: A.Call, sym: A.Symbol | None) -> Ty | None:
         raise NotImplementedError
 
@@ -270,9 +278,4 @@ class CheckerBase:
         raise NotImplementedError
 
     def _check_storable(self, ty: Ty, span: Span, *, param: bool = False) -> None:
-        raise NotImplementedError
-
-    def _array_init(
-        self, init: A.Expr, declared: ArrayType, name: str, type_span: Span = NO_SPAN, *, is_global: bool
-    ) -> None:
         raise NotImplementedError

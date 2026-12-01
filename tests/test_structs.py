@@ -180,7 +180,6 @@ def test_random_field_updates_follow_a_python_model(run_isolated: RunFn) -> None
         ("struct P { x: i32, x: i32 }\nfn main() -> i32 { return 0; }", "already has a field 'x'"),
         ("struct N { next: N }\nfn main() -> i32 { return 0; }", "contains itself"),
         ("struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { return 0; }", "contains itself"),
-        ("struct A { items: [i32; 3] }\nfn main() -> i32 { return 0; }", "a struct field can't be an array"),
         ("struct A { name: str }\nfn main() -> i32 { return 0; }", "a struct field can't have type str"),
         (
             POINT + "fn make() -> Point { return Point { x: 1, y: 2 }; }\nfn main() -> i32 { make().x = 3; return 0; }",

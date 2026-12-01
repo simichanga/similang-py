@@ -289,15 +289,7 @@ class ImplMixin(CheckerBase):
         params = [A.Param("a", pointer, sp), A.Param("b", pointer, sp)]
         body: list[A.Stmt]
         if isinstance(ty, StructType):
-            decl = self.structs[ty.name]
-            pairs = [
-                (
-                    lambda f=f: A.FieldAccess(sp, A.Name(sp, "a"), f.name),
-                    lambda f=f: A.FieldAccess(sp, A.Name(sp, "b"), f.name),
-                )
-                for f in decl.fields
-            ]
-            body = [A.Return(sp, self._compare(ckey, sp, pairs))]
+            body = self._struct_comparison(ckey, sp, self.structs[ty.name])
         elif isinstance(ty, EnumType):
             enum_decl = self.enums[ty.name]
             if enum_decl.type_params or "<" in ty.name:
@@ -314,6 +306,55 @@ class ImplMixin(CheckerBase):
         fn = A.Function("eq" if ckey == "Eq" else "lt", params, Type.BOOL, A.Block(sp, body), sp)
         impl.functions = [fn]
         return True
+
+    def _struct_comparison(self, ckey: str, sp: Span, decl: A.StructDecl) -> list[A.Stmt]:
+        """The body of a derived `eq` or `lt` for a struct: one test per field, in order, and a loop per array field."""
+        body: list[A.Stmt] = []
+        counter = 0
+
+        def binary(op: str, left: A.Expr, right: A.Expr) -> A.Binary:
+            return A.Binary(sp, op, left, right, op_span=sp)
+
+        def give(value: bool) -> A.Return:
+            return A.Return(sp, A.BoolLit(sp, value))
+
+        def when(cond: A.Expr, then: A.Stmt) -> A.If:
+            return A.If(sp, cond, A.Block(sp, [then]), None)
+
+        def compare(left: A.Expr, right: A.Expr, out: list[A.Stmt]) -> None:
+            """Eq: leave with false at the first difference. Ordered: leave with true if less, false if different."""
+            if ckey == "Eq":
+                out.append(when(A.Unary(sp, "!", binary("==", left, right), op_span=sp), give(False)))
+                return
+            out.append(when(binary("<", left, right), give(True)))
+            out.append(when(binary("!=", self._copy_tree(left), self._copy_tree(right)), give(False)))
+
+        def walk(ty: Ty, left: Any, right: Any, out: list[A.Stmt]) -> None:  # left and right are places
+            nonlocal counter
+            if not isinstance(ty, ArrayType) or ty.length is None:
+                compare(left, right, out)
+                return
+            name = f"i{counter}"
+            counter += 1
+            inner: list[A.Stmt] = []
+            at_left = A.Index(sp, self._copy_tree(left), A.Name(sp, name))
+            at_right = A.Index(sp, self._copy_tree(right), A.Name(sp, name))
+            walk(ty.element, at_left, at_right, inner)
+            inner.append(A.Assign(sp, A.Name(sp, name), "+=", A.IntLit(sp, 1)))
+            out.append(A.Let(sp, name, Type.I32, A.IntLit(sp, 0), mutable=True))
+            out.append(A.While(sp, binary("<", A.Name(sp, name), A.IntLit(sp, ty.length)), A.Block(sp, inner)))
+
+        for f in decl.fields:
+            walk(f.ty, A.FieldAccess(sp, A.Name(sp, "a"), f.name), A.FieldAccess(sp, A.Name(sp, "b"), f.name), body)
+        body.append(give(ckey == "Eq"))
+        return body
+
+    @staticmethod
+    def _copy_tree(node: Any) -> Any:
+        """A fresh copy of an expression written out in the derive, so no node is shared between two places."""
+        import copy
+
+        return copy.deepcopy(node)
 
     @staticmethod
     def _compare(ckey: str, sp: Span, pairs: list[Any]) -> A.Expr:

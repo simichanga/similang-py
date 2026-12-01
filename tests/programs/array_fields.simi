@@ -1,0 +1,37 @@
+struct Point { x: i32, y: i32 }
+struct Buf { data: [i32; 4], n: i32 }
+struct Grid { cells: [[i32; 3]; 2], pts: [Point; 2] }
+
+let shared: Buf = Buf { data: [9, 8, 7, 6], n: 4 };
+
+fn total(const b: Buf) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < b.n { s += b.data[i]; i += 1; }
+    return s;
+}
+fn bump(b: *mut Buf) -> void { b.data[0] += 100; b.n = len(b.data); }
+fn sum_view(const xs: [i32]) -> i32 { return xs[0] + xs[len(xs) - 1]; }
+
+fn main() -> i32 {
+    let b: Buf = Buf { data: [1, 2, 3, 4], n: 3 };
+    println("{} {}", total(copy b), len(b.data));
+    bump(&b);
+    b.data[3] = 40;
+    println("{} {} {}", b.data[0], b.n, sum_view(b.data));
+    let c: Buf = copy b;
+    c.data[1] = -1;
+    println("{} {}", b.data[1], c.data[1]);
+    let row: [i32; 4] = copy b.data;
+    row[2] = 0;
+    b.data = copy row;
+    println("{} {}", b.data[2], total(copy b));
+    let z: Buf = Buf { data: [0; 4], n: 4 };
+    let g: Grid = Grid { cells: [[1, 2, 3], [4, 5, 6]], pts: [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }] };
+    g.cells[1][2] = 60;
+    g.pts[1].y = 40;
+    println("{} {} {} {}", z.data[3], g.cells[0][1] + g.cells[1][2], g.pts[1].y, sum_view(g.cells[1]));
+    shared.data[1] += 1;
+    println("{} {}", total(copy shared), shared.data[1]);
+    return 0;
+}

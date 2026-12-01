@@ -220,12 +220,30 @@ fn length2(s: Segment) -> i32 {
 
 A struct literal names every field exactly once, in any order, and its values are
 evaluated in the order written. Structs are values: assigning one, passing it to a
-function and returning it all copy. Fields can be read and assigned (`p.x = 1`,
-`s.to.y += 2`) and can hold numbers, bools or other structs; a struct can't contain
-itself. A struct literal can't stand directly in an `if` or `while` condition, as in
-Rust, so wrap it in parentheses there. Array fields are not supported yet, and `==` on a struct or
-enum has to be asked for with an impl (see operators on your own types, below). Calling `value.name()`
-is an error with a hint: call a function and pass the value.
+function and returning it each say `copy` or `move`. Fields can be read and assigned (`p.x = 1`,
+`s.to.y += 2`) and can hold numbers, bools, pointers, enums, other structs and fixed-length arrays; a
+struct can't contain itself. A struct literal can't stand directly in an `if` or `while` condition, as in
+Rust, so wrap it in parentheses there. `==` on a struct or enum has to be asked for with an impl (see
+operators on your own types, below). Calling `value.name()` is an error with a hint: call a function and
+pass the value.
+
+An array field has a length like any array, is built from an array literal written in the struct literal,
+and is indexed through the struct, with the same bounds check:
+
+```
+struct Buf { data: [i32; 4], n: i32 }
+let b: Buf = Buf { data: [1, 2, 3, 4], n: 3 };
+b.data[0] += 100;
+let row: [i32; 4] = copy b.data;      // a whole array field is copied or moved like any array
+b.data = copy row;
+```
+
+A field can be passed to a `[T]` parameter (`ends(b.data)`) and measured with `len(b.data)`; copying the
+struct copies the array inside it, and `p.data[i]` works through a pointer to the struct. A field can be
+an array of arrays or of structs, a generic struct can hold `[T; 4]`, and a global struct can hold an
+array literal of literals. An enum's variant can't hold an array (put the array in a struct and give
+the variant the struct), and the length of an array field is limited like any local array. `impl Eq` and
+`impl Ordered` written with no body walk array fields element by element.
 
 A struct can be a global too. It is set up before the program starts, so it is written as a struct
 literal whose fields are literals or nested struct literals; anything computed is assigned at the

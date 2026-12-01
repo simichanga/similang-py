@@ -85,6 +85,10 @@ class ExprMixin(CodeGenBase):
                 assert e.decl is not None
                 values = {init.name: self._constant(init.value) for init in e.fields}
                 return ir.Constant(self._lltype(StructType(e.decl.name)), [values[f.name] for f in e.decl.fields])
+            case A.ArrayLit():  # an array field of a global struct
+                return ir.Constant(self._lltype(e.ty), [self._constant(el) for el in e.elements])
+            case A.ArrayRepeat():
+                return ir.Constant(self._lltype(e.ty), [self._constant(e.value)] * e.count)
             case A.VariantExpr():  # an enum global: the tag, the payload in its slots, zero in the others
                 assert e.decl is not None
                 ty = self._lltype(EnumType(e.decl.name))
@@ -175,9 +179,18 @@ class ExprMixin(CodeGenBase):
             e = e.obj
         return isinstance(e, A.Name | A.Index | A.Deref)
 
+    def _field_ir(self, value: A.Expr, field: A.FieldDecl | None) -> ir.Value:
+        """The value of one field in a struct literal; an array field is built in a temporary, then loaded."""
+        if field is not None and isinstance(field.ty, ArrayType):
+            slot = self._alloca(field.ty, "field")
+            zero = ir.Constant(I32, 0)
+            self._init_into(self.b.gep(slot, [zero, zero], inbounds=True), field.ty, value)
+            return self.b.load(slot)
+        return self._expr(value)
+
     def _struct_literal(self, e: A.StructLit) -> ir.Value:
         assert e.decl is not None
-        values = {init.name: self._expr(init.value) for init in e.fields}  # evaluated as written
+        values = {init.name: self._field_ir(init.value, e.decl.field(init.name)) for init in e.fields}  # as written
         agg: ir.Value = ir.Constant(self._lltype(StructType(e.decl.name)), ir.Undefined)
         for i, f in enumerate(e.decl.fields):
             agg = self.b.insert_value(agg, values[f.name], i)
