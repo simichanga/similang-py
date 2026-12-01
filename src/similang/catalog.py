@@ -338,8 +338,9 @@ them. The message shows the impl to add. Operands go by address, so nothing is c
     impl Eq for Point;           // no body: compares field by field""",
     "E0274": """An impl that can't be written for you.
 
-Only `impl Eq for T;` can leave out its body, and then T has to be a struct or a non-generic enum. Every
-other impl lists its function: `impl Ordered for T { fn lt(a: *const T, b: *const T) -> bool { ... } }`.""",
+Only `impl Eq for T;` and `impl Ordered for T;` can leave out their body, and then T has to be a struct
+or a non-generic enum. Every other impl lists its function:
+`impl Add for T { fn add(a: *const T, b: *const T) -> T { ... } }`.""",
     "E0258": """An impl that doesn't match its constraint.
 
 The impl must define every function the constraint lists, with the signature that results from putting

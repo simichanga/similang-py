@@ -566,11 +566,13 @@ the operands are still evaluated left to right. The operator is an ordinary call
 chosen while the program is compiled, with no lookup at run time; `p += q` is `p = add(&p, &q)`. The
 functions can also be called by name, `Add::add(&p, &q)`.
 
-`impl Eq for T;` with no body writes `eq` for you: a struct's fields are compared one by one with `==`,
-and an enum's two values must be the same variant with equal payloads, so a field or payload of a struct
-or enum type needs its own `Eq` (a float field compares like `==` on floats, so a NaN is never equal to
-itself). Only `Eq` can be written this way, and an enum must not be generic. An `impl Ordered` also needs
-an `impl Eq`. A struct or enum with no impl for an operator gets error E0273 showing the impl to add. A
+`impl Eq for T;` and `impl Ordered for T;` with no body write `eq` and `lt` for you. `Eq` compares a
+struct's fields one by one with `==`, and two enum values must be the same variant with equal payloads.
+`Ordered` compares lexicographically: the fields in the order they are declared, and for an enum the
+variants in the order they are declared (so `Low < Mid(5) < High(0, 0)`), then the payload. A field or
+payload of a struct or enum type needs its own impl, and a float field compares like `==` and `<` on
+floats, so a NaN is never equal or less. Only these two can be written this way, and an enum must not
+be generic. An `impl Ordered` also needs an `impl Eq`. A struct or enum with no impl for an operator gets error E0273 showing the impl to add. A
 type parameter bounded by `Numeric` still has every arithmetic operator.
 
 ### Variadic functions

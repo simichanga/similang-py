@@ -223,7 +223,7 @@ MISTAKES = [
         "",
         "includes Eq, but not Eq",
     ),
-    ("impl Ordered for Vec2;", "", "can't be written for you"),
+    ("impl Add for Id;", "", "can't be written for you"),
     ("impl Add for Id { fn add(a: Id, b: Id) -> Id { return a; } }", "", "doesn't match the constraint's signature"),
     ("impl Eq for Id;", "", "already implements Eq"),
     ("enum G<T> { A(T) }\nimpl Eq for G<i32>;", "", "can't be written for a generic enum"),
@@ -261,3 +261,61 @@ def test_the_suggested_constraint_is_the_one_that_gives_the_operator() -> None:
 
     text = render(PRELUDE + "fn f<T: Add>(a: T, b: T) -> T { return a * b; }\nfn main() -> i32 { return 0; }\n")
     assert "Add + Mul" in text
+
+
+def test_derived_ordered_compares_fields_in_order_and_variants_in_declaration_order(run: RunFn) -> None:
+    source = """
+struct Version { major: i32, minor: i32, patch: i32 }
+struct Named { v: Version, tag: i32 }
+enum Level { Low, Mid(i32), High(i32, i32) }
+impl Eq for Version;
+impl Ordered for Version;
+impl Eq for Named;
+impl Ordered for Named;
+impl Eq for Level;
+impl Ordered for Level;
+fn smallest<T: Ordered>(a: T, b: T) -> T { if a < b { return move a; } return move b; }
+fn main() -> i32 {
+    let a: Version = Version { major: 1, minor: 2, patch: 3 };
+    let b: Version = Version { major: 1, minor: 10, patch: 0 };
+    let c: Version = Version { major: 1, minor: 2, patch: 3 };
+    println("{} {} {} {} {}", a < b, b < a, a < c, a <= c, a >= b);
+    let n1: Named = Named { v: Version { major: 2, minor: 0, patch: 0 }, tag: 1 };
+    let n2: Named = Named { v: Version { major: 2, minor: 0, patch: 0 }, tag: 2 };
+    println("{} {}", n1 < n2, n2 < n1);
+    println("{} {} {} {}", Level::Low < Level::Mid(0), Level::Mid(9) < Level::High(0, 0),
+        Level::High(1, 1) < Level::Mid(99), Level::Mid(3) < Level::Mid(4));
+    println("{} {} {}", Level::High(1, 2) < Level::High(1, 3), Level::High(2, 0) < Level::High(1, 9),
+        Level::Mid(5) < Level::Mid(5));
+    println("{}", smallest(copy b, copy a).minor);
+    return 0;
+}
+"""
+    assert run(source) == (
+        0,
+        "true false false true false\ntrue false\ntrue true false true\ntrue false false\n2\n",
+    )
+
+
+def test_a_single_variant_enum_derives_without_an_unreachable_arm() -> None:
+    from conftest import warnings_of
+
+    source = "enum One { Only(i32) }\nimpl Eq for One;\nimpl Ordered for One;\nfn main() -> i32 { return 0; }\n"
+    assert not errors_of(source) and not warnings_of(source)
+
+
+DERIVE_MISTAKES = [
+    ("struct B { flag: bool }\nimpl Eq for B;\nimpl Ordered for B;", "can't apply '<' to bool"),
+    (
+        "struct NoOrd { x: i32 }\nimpl Eq for NoOrd;\nstruct Outer { n: NoOrd }\n"
+        "impl Eq for Outer;\nimpl Ordered for Outer;",
+        "doesn't implement Ordered",
+    ),
+    ("struct S { x: i32 }\nimpl Ordered for S;", "includes Eq, but not Eq"),
+]
+
+
+@pytest.mark.parametrize(("items", "message"), DERIVE_MISTAKES)
+def test_derived_ordered_mistakes(items: str, message: str) -> None:
+    got = errors_of(PRELUDE + items + "\nfn main() -> i32 { return 0; }\n")
+    assert any(message in m for m in got), got

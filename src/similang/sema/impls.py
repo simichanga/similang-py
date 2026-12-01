@@ -19,6 +19,8 @@ real impl for its type.
 
 from __future__ import annotations
 
+from typing import Any
+
 from similang import ast as A
 from similang.constraints import IMPLEMENTABLE, NAMES, satisfies
 from similang.diagnostics import NO_SPAN, Span
@@ -270,11 +272,16 @@ class ImplMixin(CheckerBase):
                 ).help(f"add: impl Eq for {tkey};")
 
     def _derive(self, impl: A.ImplBlock, ckey: str, ty: Ty) -> bool:
-        """`impl Eq for T;`: write `eq` as a field-by-field (or variant-and-payload) comparison."""
+        """`impl Eq for T;` and `impl Ordered for T;`: write `eq` or `lt` from the type's own shape.
+
+        Eq compares field by field (an enum: the same variant, then its payload). Ordered compares
+        lexicographically (an enum: by the order the variants are declared, then the payload). Each
+        step uses `==` or `<` on the parts, so a field of a struct or enum type needs its own impl.
+        """
         where = known(impl.constraint_span, impl.span)
-        if ckey != "Eq":
+        if ckey not in ("Eq", "Ordered"):
             self.error("E0274", f"{show(ckey)} can't be written for you", where).primary(
-                "only `impl Eq for T;` has no body"
+                "only `impl Eq for T;` and `impl Ordered for T;` have no body"
             ).help("write the function out: " + SAMPLE_OF.get(ckey, "impl ... { ... }").format(ty=ty))
             return False
         sp = impl.span
@@ -283,61 +290,78 @@ class ImplMixin(CheckerBase):
         body: list[A.Stmt]
         if isinstance(ty, StructType):
             decl = self.structs[ty.name]
-            value: A.Expr = A.BoolLit(sp, True)
-            joined: A.Expr | None = None
-            for f in decl.fields:
-                same = A.Binary(
-                    sp,
-                    "==",
-                    A.FieldAccess(sp, A.Name(sp, "a"), f.name),
-                    A.FieldAccess(sp, A.Name(sp, "b"), f.name),
-                    op_span=sp,
+            pairs = [
+                (
+                    lambda f=f: A.FieldAccess(sp, A.Name(sp, "a"), f.name),
+                    lambda f=f: A.FieldAccess(sp, A.Name(sp, "b"), f.name),
                 )
-                joined = same if joined is None else A.Binary(sp, "&&", joined, same, op_span=sp)
-            body = [A.Return(sp, joined if joined is not None else value)]
+                for f in decl.fields
+            ]
+            body = [A.Return(sp, self._compare(ckey, sp, pairs))]
         elif isinstance(ty, EnumType):
             enum_decl = self.enums[ty.name]
             if enum_decl.type_params or "<" in ty.name:
-                self.error("E0274", "Eq can't be written for a generic enum", where).primary(
+                self.error("E0274", f"{ckey} can't be written for a generic enum", where).primary(
                     f"{ty} is an instance of a generic enum"
                 ).help("write the function out with a match")
                 return False
             written = impl.ty
-            enum_name = written.name if isinstance(written, NamedType) else ty.name
-            enum_module = written.module if isinstance(written, NamedType) else None
-            arms: list[A.Arm] = []
-            for v in enum_decl.variants:
-                count = len(v.payload)
-                mine = [A.Binding(f"x{i}", sp) for i in range(count)]
-                theirs = [A.Binding(f"y{i}", sp) for i in range(count)]
-                joined = None
-                for i in range(count):
-                    same = A.Binary(sp, "==", A.Name(sp, f"x{i}"), A.Name(sp, f"y{i}"), op_span=sp)
-                    joined = same if joined is None else A.Binary(sp, "&&", joined, same, op_span=sp)
-                inner = [
-                    A.Arm(
-                        A.Pattern(sp, enum_name, v.name, theirs, bool(count), module=enum_module),
-                        A.Block(sp, [A.Return(sp, joined if joined is not None else A.BoolLit(sp, True))]),
-                        sp,
-                    )
-                ]
-                if len(enum_decl.variants) > 1:
-                    inner.append(
-                        A.Arm(A.Pattern(sp, None, None, []), A.Block(sp, [A.Return(sp, A.BoolLit(sp, False))]), sp)
-                    )
-                arms.append(
-                    A.Arm(
-                        A.Pattern(sp, enum_name, v.name, mine, bool(count), module=enum_module),
-                        A.Block(sp, [A.Match(sp, A.Deref(sp, A.Name(sp, "b")), inner)]),
-                        sp,
-                    )
-                )
-            body = [A.Match(sp, A.Deref(sp, A.Name(sp, "a")), arms)]
+            name = written.name if isinstance(written, NamedType) else ty.name
+            module = written.module if isinstance(written, NamedType) else None
+            body = [A.Match(sp, A.Deref(sp, A.Name(sp, "a")), self._enum_arms(ckey, sp, enum_decl, name, module))]
         else:
             return False
-        fn = A.Function("eq", params, Type.BOOL, A.Block(sp, body), sp)
+        fn = A.Function("eq" if ckey == "Eq" else "lt", params, Type.BOOL, A.Block(sp, body), sp)
         impl.functions = [fn]
         return True
+
+    @staticmethod
+    def _compare(ckey: str, sp: Span, pairs: list[Any]) -> A.Expr:
+        """`a == b` over every pair for Eq; the lexicographic `a < b` over the pairs, in order, for Ordered."""
+
+        def binary(op: str, left: A.Expr, right: A.Expr) -> A.Binary:
+            return A.Binary(sp, op, left, right, op_span=sp)
+
+        if ckey == "Eq":
+            joined: A.Expr | None = None
+            for left, right in pairs:
+                same = binary("==", left(), right())
+                joined = same if joined is None else binary("&&", joined, same)
+            return joined if joined is not None else A.BoolLit(sp, True)
+        result: A.Expr | None = None  # built from the last pair back: less here, or equal here and less after
+        for left, right in reversed(pairs):
+            less = binary("<", left(), right())
+            result = less if result is None else binary("||", less, binary("&&", binary("==", left(), right()), result))
+        return result if result is not None else A.BoolLit(sp, False)
+
+    def _enum_arms(self, ckey: str, sp: Span, decl: A.EnumDecl, name: str, module: str | None) -> list[A.Arm]:
+        """One arm per variant of `a`, each matching `b` against the variants that can be equal, or ordered after."""
+
+        def pattern(variant: A.VariantDecl, prefix: str) -> A.Pattern:
+            count = len(variant.payload)
+            bindings = [A.Binding(f"{prefix}{i}" if prefix else "_", sp) for i in range(count)]
+            return A.Pattern(sp, name, variant.name, bindings, bool(count), module=module)
+
+        def result(value: A.Expr) -> A.Block:
+            return A.Block(sp, [A.Return(sp, value)])
+
+        arms: list[A.Arm] = []
+        for i, mine in enumerate(decl.variants):
+            pairs = [
+                (lambda k=k: A.Name(sp, f"x{k}"), lambda k=k: A.Name(sp, f"y{k}")) for k in range(len(mine.payload))
+            ]
+            inner = [A.Arm(pattern(mine, "y"), result(self._compare(ckey, sp, pairs)), sp)]
+            if ckey == "Ordered":
+                for other in decl.variants[i + 1 :]:  # a later variant is greater, whatever its payload
+                    inner.append(A.Arm(pattern(other, ""), result(A.BoolLit(sp, True)), sp))
+            rest = (
+                len(decl.variants) - 1 if ckey == "Eq" else i
+            )  # the variants left for the wildcard: all others, or earlier
+            if rest > 0:
+                inner.append(A.Arm(A.Pattern(sp, None, None, []), result(A.BoolLit(sp, False)), sp))
+            match = A.Match(sp, A.Deref(sp, A.Name(sp, "b")), inner)
+            arms.append(A.Arm(pattern(mine, "x"), A.Block(sp, [match]), sp))
+        return arms
 
     @staticmethod
     def _signature(name: str, sig: A.Signature, types: list[Ty], ret: Ty) -> str:

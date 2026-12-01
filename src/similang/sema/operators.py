@@ -20,8 +20,8 @@ struct: `p + q` passes `&p` and `&q`. An operand that isn't stored anywhere (a c
 temporary first. The operator is an ordinary call to the impl's function, chosen while the program is
 checked; there is no run-time lookup. `p += q` is `p = add(&p, &q)`.
 
-`impl Eq for Point;` with no body writes `eq` for you, comparing field by field (for an enum: the same
-variant, then its payload), using `==` on each, so a field of a struct type needs its own Eq.
+`impl Eq for Point;` and `impl Ordered for Point;` with no body write `eq` and `lt` for you, comparing
+field by field (for an enum: by variant, then payload), so a field of a struct type needs its own impl.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ COMPOUND = {"+=": "+", "-=": "-", "*=": "*", "/=": "/"}
 
 SAMPLE = {
     "Eq": "impl Eq for {ty};   // compares field by field, or write `eq` yourself",
-    "Ordered": "impl Ordered for {ty} {{ fn lt(a: *const {ty}, b: *const {ty}) -> bool {{ ... }} }}",
+    "Ordered": "impl Ordered for {ty};   // compares in field order, or write `lt` yourself",
     "Add": "impl Add for {ty} {{ fn add(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
     "Sub": "impl Sub for {ty} {{ fn sub(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
     "Mul": "impl Mul for {ty} {{ fn mul(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
