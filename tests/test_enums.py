@@ -179,7 +179,6 @@ fn main() -> i32 {
         ("struct S { e: E }\nenum E { A(S) }\nfn main() -> i32 { return 0; }", "contains itself"),
         ("enum E { A([i32; 2]) }\nfn main() -> i32 { return 0; }", "can't be an array"),
         ("enum E { A(str) }\nfn main() -> i32 { return 0; }", "can't have type str"),
-        ("enum E { A }\nlet g: E = E::A;\nfn main() -> i32 { return 0; }", "a global can't be an enum"),
         ('enum E { A }\nfn f(e: E) -> void { println("{}", e); }', "can't print"),
         ("enum E { A }\nfn f(a: E, b: E) -> bool { return a == b; }", "can't apply '=='"),
         ("fn f() -> Missing { return 0; }", "unknown type 'Missing'"),

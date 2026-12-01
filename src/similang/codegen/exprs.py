@@ -85,6 +85,14 @@ class ExprMixin(CodeGenBase):
                 assert e.decl is not None
                 values = {init.name: self._constant(init.value) for init in e.fields}
                 return ir.Constant(self._lltype(StructType(e.decl.name)), [values[f.name] for f in e.decl.fields])
+            case A.VariantExpr():  # an enum global: the tag, the payload in its slots, zero in the others
+                assert e.decl is not None
+                ty = self._lltype(EnumType(e.decl.name))
+                slots: list[ir.Constant] = [ir.Constant(t, None) for t in ty.elements]
+                slots[0] = ir.Constant(I32, [v.name for v in e.decl.variants].index(e.variant))
+                for i, arg in enumerate(e.args):
+                    slots[e.decl.slot(e.variant, i)] = self._constant(arg)
+                return ir.Constant(ty, slots)
         raise AssertionError(f"not a constant: {e!r}")
 
     def _string(self, text: str) -> ir.Constant:

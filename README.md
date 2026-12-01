@@ -237,7 +237,8 @@ let origin: Point = Point { x: 3, y: 4 };
 const home: Line = Line { from: Point { x: 0, y: 0 }, to: Point { x: 1, y: 1 } };
 ```
 
-An enum can't be a global yet (E0228).
+An enum can be a global too, written as a variant whose payload is literals, struct literals or other
+variants (`let current: Shape = Shape::Circle(2.5);`), alone or as a field of a global struct.
 
 Enums are tagged unions: each variant can carry values, and `match` takes them out.
 
