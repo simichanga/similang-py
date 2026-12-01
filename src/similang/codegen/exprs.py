@@ -8,6 +8,7 @@ extends according to the source's signedness.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import sys
 
@@ -430,6 +431,14 @@ class ExprMixin(CodeGenBase):
                 else:
                     name = f"llvm.{'s' if ty.is_signed else 'u'}{e.callee}.i{ty.bits}"
                 return b.call(self._declare(name, llty, [llty, llty]), args)
+            case "panic":
+                assert isinstance(e.args[0], A.StrLit)
+                text = e.args[0].value.replace("%", "%%")
+                key = "panic." + hashlib.md5(text.encode()).hexdigest()[:12]
+                fmt = f"runtime error: {text} on line %d\n"
+                call = b.call(self._error(key, fmt, 1), [ir.Constant(I32, e.span.line)])
+                b.unreachable()  # nothing after a panic runs; the statements that follow are skipped as dead code
+                return call
             case "argc":
                 return b.load(self._argc)
             case "arg":

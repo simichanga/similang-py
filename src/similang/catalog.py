@@ -326,6 +326,12 @@ An impl is `impl Constraint for Type { ... }`: the constraint must be one the pr
 of the built-in Eq, Ordered, Add, Sub, Mul, Div and Neg (the others are met by the numbers on their own),
 the type must be concrete, and a type can implement a constraint only once. Ordered includes Eq, so a
 type that implements Ordered must implement Eq too.""",
+    "E0275": """panic takes one string literal.
+
+    panic("the queue is empty");
+
+The program stops with `runtime error: the queue is empty on line N`, like an array index out of bounds,
+after flushing the output written so far. The message is written in the program, not built at run time.""",
     "E0273": """An operator on a struct or enum that has no impl for it.
 
     let c: Point = p + q;        // Point has no `impl Add`

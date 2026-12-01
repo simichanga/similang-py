@@ -158,7 +158,12 @@ class ArrayMixin(CodeGenBase):
     def _element_ptr(self, ix: A.Index) -> ir.Value:
         """Address of a[i], after checking i against the length."""
         if isinstance(ix.array, A.Index | A.FieldAccess):  # a[i][j] or s.items[i]: the row or field first
-            storage: ir.Value | ArrayStorage = self._array_storage(ix.array)
+            if isinstance(ix.array.ty, PointerType):  # a pointer stored there: index through it, as for a variable
+                storage: ir.Value | ArrayStorage = (
+                    self._element_ptr(ix.array) if isinstance(ix.array, A.Index) else self._place_ptr(ix.array)
+                )
+            else:
+                storage = self._array_storage(ix.array)
         else:
             assert ix.array.sym is not None
             storage = self.values[ix.array.sym]

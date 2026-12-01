@@ -154,6 +154,10 @@ fn main() -> int {
   executable parses its own arguments and rejects anything that isn't a
   32-bit integer.
 - `len(a)` is the length of an array, as an `i32`.
+- `panic("message")` stops the program with `runtime error: message on line N`, in the same form as an
+  array index out of bounds, after flushing the output written so far. The message is a string literal,
+  and the compiler knows the call never returns, so a function can end with it and a statement after it
+  is reported as unreachable.
 - Every numeric type has constants: `i32::MAX`, `u8::MIN`, `u64::BITS`,
   `f64::EPSILON`, `f64::INFINITY`, `f32::MAX` and so on (`MIN`, `MAX` and `BITS`
   for integers; `MIN`, `MAX`, `EPSILON`, `MIN_POSITIVE`, `INFINITY`,
@@ -353,7 +357,9 @@ that you are writing through something that was declared read-only. The old spel
 error (E0272), and `similang fix file.simi` rewrites it as `*mut T` for you.
 
 `*p` reads or (on the left of `=`) writes what `p` points to; a field is reached through a
-pointer with `p.field`, and `p[i]` indexes raw memory from `p` with no length to check.
+pointer with `p.field`, and `p[i]` indexes raw memory from `p` with no length to check. That works for a pointer held anywhere:
+a variable, a field (`v.data[i]`, also through a pointer to the struct) or an element (`ptrs[1][2]`), and
+a null pointer is still caught.
 `*const` and `*mut` pointers to the same type compare with `==` and `!=`, and `null` takes the
 pointer type it is used as. There is no pointer arithmetic: convert with `as usize` and back for
 that. `as` converts a pointer to another pointer type, or to and from a 64-bit integer, and a

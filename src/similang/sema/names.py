@@ -21,6 +21,7 @@ BUILTINS: dict[str, tuple[Type, list[Type]]] = {
     "arg": (Type.INT, [Type.INT]),  # the program's i-th integer argument
     "argc": (Type.INT, []),
     "len": (Type.INT, []),
+    "panic": (Type.VOID, []),  # panic("message") stops the program with a run-time error
     "min": (Type.INT, []),  # min(a, b) and max(a, b) work on any numeric type
     "max": (Type.INT, []),
 }

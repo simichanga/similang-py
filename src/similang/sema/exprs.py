@@ -486,7 +486,6 @@ class ExprMixin(CheckerBase):
             found = self.scopes.lookup(e.array.name)
             if found is not None and isinstance(found.ty, ParamType) and found.ty.pack:
                 return self._pack_index(e, found)
-        inner = not isinstance(e.array, A.Name)
         if isinstance(e.array, A.Index):  # a[i][j]: the first index must give an array
             arr = e.array.ty = self._index(e.array)
             label = "that element"
@@ -504,12 +503,7 @@ class ExprMixin(CheckerBase):
         idx = self._value(e.index)
         if arr is Type.ERROR:
             return Type.ERROR
-        if isinstance(arr, PointerType) and inner:
-            self.error("E0216", "can't index through a pointer that is an element or a field", e.span).primary(
-                "this is a pointer"
-            ).help("copy the pointer into a variable first, then index that")
-            return Type.ERROR
-        if isinstance(arr, PointerType):  # raw indexing: no length to check against
+        if isinstance(arr, PointerType):  # raw indexing, also of a pointer in a field or element: no length to check
             if idx is not Type.ERROR and not (isinstance(idx, Type) and idx.is_integer):
                 self.error("E0216", f"an index must be an integer, found {idx}", e.index.span).primary(
                     f"expected an integer, found {idx}"
@@ -852,6 +846,13 @@ class ExprMixin(CheckerBase):
         if sym.kind is A.SymbolKind.BUILTIN and sym.name in ("print", "println"):
             e.sym = sym
             check_print(self, e, newline=sym.name == "println")
+            return Type.VOID
+        if sym.kind is A.SymbolKind.BUILTIN and sym.name == "panic":
+            e.sym = sym
+            if len(e.args) != 1 or not isinstance(e.args[0], A.StrLit):
+                self.error("E0275", "panic takes one string literal, the message", e.span).primary(
+                    'expected panic("message")'
+                ).help('write panic("what went wrong"); the line number is added for you')
             return Type.VOID
         if sym.kind is A.SymbolKind.BUILTIN and sym.name == "len":
             e.sym = sym

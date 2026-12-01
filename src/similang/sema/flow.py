@@ -10,6 +10,14 @@ def always_returns(stmt: A.Stmt) -> bool:
     match stmt:
         case A.Return():
             return True
+        case A.ExprStmt():  # panic("...") never comes back
+            call = stmt.expr
+            return (
+                isinstance(call, A.Call)
+                and call.callee == "panic"
+                and call.sym is not None
+                and call.sym.name == "panic"
+            )
         case A.Block():
             return any(always_returns(s) for s in stmt.body)
         case A.If():
