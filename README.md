@@ -386,7 +386,39 @@ and the message for one nothing decides says what to write. Generic types nest
 names the enum without arguments: `Option::Some(v)` matches an `Option<i32>`. Each distinct set of
 arguments is its own type (`Pair<i32, i32>` and `Pair<i64, i64>` don't mix), built once. Constraints
 written on a type's parameters (`struct Range<T: Ordered>`) are checked wherever the type is used.
-Constraints you define yourself, and variadic functions, are planned (see docs/design.md).
+
+You can declare constraints of your own. A `constraint` lists signatures, with `Self` standing for
+the type that will meet it, and an `impl` block says how one type does:
+
+```
+constraint Shape {
+    fn area(s: Self) -> f64;
+    fn sides(s: Self) -> i32;
+}
+
+impl Shape for Square {
+    fn area(s: Square) -> f64 { return s.side * s.side; }
+    fn sides(s: Square) -> i32 { return 4; }
+}
+
+fn total_area<T: Shape>(a: T, b: T) -> f64 {
+    return Shape::area(a) + Shape::area(b);
+}
+```
+
+The functions are called through the constraint, `Shape::area(x)`, and the impl is picked by the
+argument's type when the program is compiled, so there is no run-time lookup and no object to carry
+a table. An impl must define every function the constraint lists, with the signature you get by
+putting its type in place of `Self`, and nothing else; the message for a missing one writes it out for
+you. Any concrete type can have an impl, including `i32`, `f64`, pointers and instances of generic
+types (`impl Shape for Box<i32>`), but a type has at most one impl of a constraint, and the built-in
+constraints can't be implemented because the types that meet them already do. Inside an impl `Self`
+means the type it is for, so `Self { x: 1 }` builds one. Bounds combine user and built-in
+constraints (`T: Shape + Ordered`), and from another module they are written `util::Shape`, with
+`pub` on the constraint to export it. At least one parameter of each constraint function must be `Self`,
+since that is what chooses the impl. Operators are not provided through constraints: `+` and `<` stay
+with the built-in ones, so code that needs to combine your type calls a function. Variadic functions
+are planned (see docs/design.md).
 
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 

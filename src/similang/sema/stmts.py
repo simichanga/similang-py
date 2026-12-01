@@ -37,7 +37,10 @@ class StmtMixin(CheckerBase):
                 self._assign(stmt)
             case A.ExprStmt():
                 self._value(stmt.expr)
-                if not isinstance(stmt.expr, A.Call | A.IncDec) and stmt.expr.ty is not Type.ERROR:
+                is_call = isinstance(stmt.expr, A.Call | A.IncDec) or (
+                    isinstance(stmt.expr, A.VariantExpr) and stmt.expr.constraint_call
+                )
+                if not is_call and stmt.expr.ty is not Type.ERROR:
                     self.warn("W0002", "expression result is unused", stmt.span).primary(
                         "this value is never used"
                     ).help("remove the statement, or assign the result to a variable")

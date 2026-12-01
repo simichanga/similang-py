@@ -37,13 +37,16 @@ class DeclMixin(CheckerBase):
         for module_id in self.infos:
             self.module_scopes[module_id] = {}
             self.type_scope[module_id] = {}
+            self.constraint_scope[module_id] = {}
 
         self._declare_types(program)
+        self._declare_constraints(program)
+        self._declare_impls(program)
 
         # declare every global and function first, so functions can call each
         # other in any order
         for item in program.items:
-            if isinstance(item, A.StructDecl | A.EnumDecl):
+            if isinstance(item, A.StructDecl | A.EnumDecl | A.ConstraintDecl | A.ImplBlock):
                 continue
             self._enter(item.module)
             if isinstance(item, A.ExternFn):
@@ -71,10 +74,13 @@ class DeclMixin(CheckerBase):
                 item.sym = self.scopes.declare(symbol)
                 item.name = item.sym.name = mangle(item.module, item.name)
 
+        program.items.extend(self.impl_fns)  # the functions of impl blocks are ordinary functions from here on
         self._check_main(program)
         for fn in program.functions:
             self._enter(fn.module)
+            self.type_args = self.self_types.get(id(fn), {})  # inside an impl, Self is the type it is for
             self._function(fn)
+        self.type_args = {}
         for generic in program.generic_functions:
             self._enter(generic.module)
             self._check_generic_body(generic)

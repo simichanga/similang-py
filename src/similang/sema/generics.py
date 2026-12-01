@@ -21,7 +21,6 @@ from similang import ast as A
 from similang.constraints import NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
 from similang.diagnostics import Span
 from similang.sema.base import CheckerBase, known, mangle, show
-from similang.sema.names import similar_name
 from similang.types import STORABLE, TYPE_NAMES, EnumType, NamedType, ParamType, PointerType, StructType, Ty, Type
 
 MAX_INSTANCE_DEPTH = 32  # a generic that instantiates itself with ever-larger types is stopped here
@@ -63,25 +62,7 @@ class GenericMixin(CheckerBase):
 
     def _declare_generic(self, fn: A.Function) -> None:
         """Declare a generic function: validate its parameters and put its signature in scope."""
-        seen: dict[str, A.TypeParam] = {}
-        for tp in fn.type_params:
-            if tp.name in seen:
-                self.error("E0253", f"type parameter '{tp.name}' is declared twice", tp.name_span).primary(
-                    "declared again here"
-                ).secondary(seen[tp.name].name_span, "first declared here")
-            elif tp.name in self.type_scope[self.module] or tp.name in TYPE_NAMES:
-                self.error(
-                    "E0253", f"type parameter '{tp.name}' has the name of an existing type", tp.name_span
-                ).primary("this would hide the type").help("pick another name, such as T or Item")
-            seen.setdefault(tp.name, tp)
-            for bound, span in zip(tp.bounds, tp.bound_spans, strict=False):
-                if bound not in NAMES:
-                    diag = self.error("E0249", f"unknown constraint '{bound}'", span).primary("not a constraint")
-                    near = similar_name(bound, NAMES)
-                    if near:
-                        diag.suggest(span, near, f"did you mean '{near}'?")
-                    else:
-                        diag.help(CONSTRAINT_HELP)
+        self._validate_type_params(fn.type_params)
         if fn.name == "main" and self.module == "":
             self.error("E0210", "'main' can't be generic", known(fn.name_span, fn.span)).primary(
                 "the entry point has no type parameters"
@@ -288,7 +269,10 @@ class GenericMixin(CheckerBase):
     # ---- generic structs and enums ----
 
     def _validate_type_params(self, type_params: list[A.TypeParam]) -> None:
-        """Check a list of type parameters: distinct names that hide no type, and constraints that exist."""
+        """Check a list of type parameters: distinct names that hide no type, and constraints that exist.
+
+        Each bound is replaced by the constraint's key, so later checks never see a module alias.
+        """
         seen: dict[str, A.TypeParam] = {}
         for tp in type_params:
             if tp.name in seen:
@@ -300,14 +284,10 @@ class GenericMixin(CheckerBase):
                     "E0253", f"type parameter '{tp.name}' has the name of an existing type", tp.name_span
                 ).primary("this would hide the type").help("pick another name, such as T or Item")
             seen.setdefault(tp.name, tp)
-            for bound, span in zip(tp.bounds, tp.bound_spans, strict=False):
-                if bound not in NAMES:
-                    diag = self.error("E0249", f"unknown constraint '{bound}'", span).primary("not a constraint")
-                    near = similar_name(bound, NAMES)
-                    if near:
-                        diag.suggest(span, near, f"did you mean '{near}'?")
-                    else:
-                        diag.help(CONSTRAINT_HELP)
+            for i, (bound, span) in enumerate(zip(tp.bounds, tp.bound_spans, strict=False)):
+                key = self._resolve_constraint(bound, span)
+                if key is not None:
+                    tp.bounds[i] = key
 
     def _has_param(self, ty: Ty) -> bool:
         """Does `ty` mention a type parameter that is still unknown?"""
@@ -358,7 +338,7 @@ class GenericMixin(CheckerBase):
             return Type.ERROR
         for tp, arg in zip(params, args, strict=True):
             for constraint in tp.bounds:
-                if constraint in NAMES and not self._meets(arg, constraint):
+                if not self._meets(arg, constraint):
                     self.error(
                         "E0248", f"{arg} doesn't meet the constraint {constraint} that {tp.name} needs", span
                     ).primary(f"{tp.name} is {arg} here").secondary(
@@ -483,7 +463,7 @@ class GenericMixin(CheckerBase):
                 return False
         for tp in params:
             for constraint in tp.bounds:
-                if constraint in NAMES and not self._meets(bindings[tp.name], constraint):
+                if not self._meets(bindings[tp.name], constraint):
                     self.error(
                         "E0248",
                         f"{bindings[tp.name]} doesn't meet the constraint {constraint} that {tp.name} needs",
@@ -495,6 +475,15 @@ class GenericMixin(CheckerBase):
     def _struct_decl_for(self, e: A.StructLit, hint: Ty | None) -> A.StructDecl | None:
         """The struct a literal builds, working out a generic one's type arguments; checks its field values."""
         span = known(e.name_span, e.span)
+        if e.module is None and e.name in self.type_args:  # `Self { ... }` in an impl, or a type parameter
+            bound = self.type_args[e.name]
+            decl = self.structs.get(bound.name) if isinstance(bound, StructType) else None
+            for init in e.fields:
+                found = decl.field(init.name) if decl is not None else None
+                self._expr_hint(init.value, found.ty if found is not None else None)
+            if decl is None:
+                self.error("E0227", f"'{e.name}' is {bound}, which isn't a struct", span).primary("not a struct")
+            return decl
         key = self._lookup_type_key(e.name, e.module, span)
         if key is None:
             for init in e.fields:
@@ -560,6 +549,15 @@ class GenericMixin(CheckerBase):
     def _enum_decl_for(self, e: A.VariantExpr, hint: Ty | None) -> A.EnumDecl | None:
         """The enum a variant belongs to (working out a generic one's type arguments); its payload is checked here."""
         span = known(e.enum_span, e.span)
+        if e.module is None and e.enum in self.type_args:  # `Self::Variant` in an impl
+            bound = self.type_args[e.enum]
+            decl = self.enums.get(bound.name) if isinstance(bound, EnumType) else None
+            variant = decl.variant(e.variant) if decl is not None else None
+            for i, arg in enumerate(e.args):
+                self._expr_hint(arg, variant.payload[i] if variant is not None and i < len(variant.payload) else None)
+            if decl is None:
+                self.error("E0227", f"'{e.enum}' is {bound}, which isn't an enum", span).primary("not an enum")
+            return decl
         key = self._lookup_type_key(e.enum, e.module, span)
         if key is None:
             for arg in e.args:
@@ -675,9 +673,18 @@ class GenericMixin(CheckerBase):
         return pattern == actual
 
     def _meets(self, ty: Ty, constraint: str) -> bool:
-        if isinstance(ty, ParamType):
-            return constraint in self.generic_bounds.get(ty.name, set()) if self.generic_bounds is not None else False
-        return satisfies(ty, constraint)
+        """Does `ty` meet `constraint`? In a generic body a type parameter does if its bounds say so."""
+        if constraint in NAMES:
+            if isinstance(ty, ParamType):
+                return (
+                    constraint in self.generic_bounds.get(ty.name, set()) if self.generic_bounds is not None else False
+                )
+            return satisfies(ty, constraint)
+        if constraint in self.constraints:
+            if isinstance(ty, ParamType):
+                return self.generic_bounds is not None and constraint in self.generic_bounds.get(ty.name, set())
+            return (constraint, type_key(ty)) in self.impls
+        return True  # a bound that didn't resolve was already reported
 
     def _call_generic(self, e: A.Call, sym: A.Symbol) -> Ty:
         assert sym.generic is not None
@@ -733,7 +740,7 @@ class GenericMixin(CheckerBase):
         for tp in params:
             bound = bindings[tp.name]
             for constraint in tp.bounds:
-                if constraint in NAMES and not self._meets(bound, constraint):
+                if not self._meets(bound, constraint):
                     self.error(
                         "E0248", f"{bound} doesn't meet the constraint {constraint} that {tp.name} needs", e.span
                     ).primary(f"{tp.name} is {bound} here").secondary(
@@ -811,11 +818,14 @@ class GenericMixin(CheckerBase):
 
 
 def _constraint_hint(constraint: str) -> str:
-    return {
+    builtin = {
         "Eq": "Eq is met by numbers, bools and pointers",
         "Ordered": "Ordered is met by the integer and float types",
         "Numeric": "Numeric is met by the integer and float types",
         "Integer": "Integer is met by i8..i64, u8..u64, isize and usize",
         "Signed": "Signed is met by the signed integers and the float types",
         "Float": "Float is met by f32 and f64",
-    }[constraint]
+    }
+    return builtin.get(
+        constraint, f"a type meets {show(constraint)} through an `impl {show(constraint)} for Type {{ ... }}`"
+    )

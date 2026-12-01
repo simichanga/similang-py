@@ -1,0 +1,43 @@
+// A constraint of our own: types provide its functions with impl blocks, and generic code calls them.
+struct Square { side: f64 }
+struct Circle { radius: f64 }
+
+constraint Shape {
+    fn area(s: Self) -> f64;
+    fn sides(s: Self) -> i32;
+}
+
+impl Shape for Square {
+    fn area(s: Square) -> f64 { return s.side * s.side; }
+    fn sides(s: Square) -> i32 { return 4; }
+}
+
+impl Shape for Circle {
+    fn area(s: Circle) -> f64 { return 3.0 * s.radius * s.radius; }
+    fn sides(s: Circle) -> i32 { return 0; }
+}
+
+impl Shape for i32 {
+    fn area(s: i32) -> f64 { return (s * s) as f64; }
+    fn sides(s: i32) -> i32 { return s; }
+}
+
+fn total_area<T: Shape>(a: T, b: T) -> f64 {
+    return Shape::area(a) + Shape::area(b);
+}
+
+fn most_sides<T: Shape + Ordered>(x: T, y: T) -> i32 {
+    if x > y {
+        return Shape::sides(x);
+    }
+    return Shape::sides(y);
+}
+
+fn main() -> i32 {
+    let sq: Square = Square { side: 3.0 };
+    let ci: Circle = Circle { radius: 2.0 };
+    println("{} {} {} {}", Shape::area(sq), Shape::area(ci), Shape::sides(sq), Shape::sides(ci));
+    println("{} {}", total_area(sq, Square { side: 1.0 }), total_area(ci, ci));
+    println("{} {}", total_area(3, 4), most_sides(5, 9));
+    return 0;
+}

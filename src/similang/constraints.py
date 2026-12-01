@@ -66,14 +66,14 @@ def closure(names: list[str] | tuple[str, ...]) -> set[str]:
     stack = list(names)
     while stack:
         name = stack.pop()
-        if name in INCLUDES and name not in seen:
-            seen.add(name)
-            stack.extend(INCLUDES[name])
+        if name not in seen:
+            seen.add(name)  # a constraint the program defined has no parts to expand, but stays in the set
+            stack.extend(INCLUDES.get(name, ()))
     return seen
 
 
 def capabilities(names: list[str] | tuple[str, ...]) -> set[str]:
-    return {cap for name in closure(names) for cap in GRANTS[name]}
+    return {cap for name in closure(names) for cap in GRANTS.get(name, frozenset())}
 
 
 def constant_capability(name: str) -> str:

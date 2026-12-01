@@ -170,6 +170,8 @@ class ExprMixin(CodeGenBase):
 
     def _variant_value(self, e: A.VariantExpr) -> ir.Value:
         """The enum value for a variant: its tag, and its payload in the slots reserved for that variant."""
+        if e.call_sym is not None:  # really `Shape::area(x)`, already resolved to the impl's function
+            return self.b.call(self.functions[e.call_sym], [self._expr(a) for a in e.args])
         if e.const_target is not None:  # really `T::MAX` for a type parameter that is a number type here
             return type_constant(e.const_target, e.variant)
         assert e.decl is not None

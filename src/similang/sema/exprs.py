@@ -363,6 +363,10 @@ class ExprMixin(CheckerBase):
             for arg in e.args:
                 self._expr(arg)
             return self._type_param_const(e)
+        constraint = self._constraint_key_of(e.enum, e.module)
+        if constraint is not None and (e.module is not None or self._type_key(e.enum) is None):
+            e.constraint_call = True
+            return self._constraint_call(e, constraint)
         decl = self._enum_decl_for(e, hint)
         if decl is None:
             return Type.ERROR

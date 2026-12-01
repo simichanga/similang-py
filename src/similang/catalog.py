@@ -318,6 +318,28 @@ need infinitely many instances. Rewrite it so the type stops changing.""",
 
 In an expression the arguments are usually worked out for you: `Pair { first: 1, second: 2.5 }`.
 Write them as `Pair::<i32, f64> { ... }` or `Option::<i32>::None` when nothing else decides them.""",
+    "E0256": """A type that doesn't implement a constraint.
+
+    constraint Shape { fn area(s: Self) -> f64; }
+    Shape::area(5);              // error: i32 has no `impl Shape for i32 { ... }`
+
+A call through a constraint, or a generic function bounded by one, needs an impl for the type used.""",
+    "E0257": """An impl that can't be accepted.
+
+An impl is `impl Constraint for Type { ... }`: the constraint must be one the program declares (the
+built-in ones are met automatically), the type must be concrete, and a type can implement a constraint
+only once.""",
+    "E0258": """An impl that doesn't match its constraint.
+
+The impl must define every function the constraint lists, with the signature that results from putting
+the type in place of `Self`, and no others. The message shows what is missing or what it should look like.""",
+    "E0259": """A constraint declaration that can't work.
+
+Each function in a constraint is only a signature, ending in `;`, and at least one parameter must have
+the type `Self`, because a call picks its impl from its arguments. Arrays can't appear in the signature.""",
+    "E0260": """A function a constraint doesn't have.
+
+`Shape::area(x)` calls a function listed in `constraint Shape { ... }`. Check the name there.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

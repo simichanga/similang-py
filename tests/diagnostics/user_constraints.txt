@@ -1,0 +1,47 @@
+error[E0258]: impl Shape for Square is missing sides
+ --> user_constraints.simi:8:1
+  |
+8 | impl Shape for Square {
+  | ^^^^^^^^^^^^^^^^^^^^^^^ Shape asks for 2 function(s)
+  |
+  = help: add: fn sides(s: Square) -> i32
+
+error[E0258]: 'area' doesn't match the constraint's signature
+ --> user_constraints.simi:9:8
+  |
+4 |     fn area(s: Self) -> f64;
+  |        ---- 'Shape' asks for this
+...
+9 |     fn area(s: Square) -> i32 { return 0; }
+  |        ^^^^ different from what the constraint asks for
+  |
+  = help: for Square it should be: fn area(s: Square) -> f64
+
+error[E0250]: Shape::area isn't available on T: it isn't bound by Shape
+  --> user_constraints.simi:13:19
+   |
+13 |     return Shape::area(a);
+   |                   ^^^^ T has no Shape
+help: add the constraint: T: Shape
+   |
+12 | fn total<T: Shape>(a: T) -> f64 {
+   |           +++++++
+
+error[E0256]: i32 doesn't implement Shape
+  --> user_constraints.simi:17:18
+   |
+17 |     let a: f64 = Shape::area(5);
+   |                  ^^^^^^^^^^^^^^ no impl of Shape for i32
+   |
+   = help: add: impl Shape for i32 { ... }
+
+error[E0260]: constraint 'Shape' has no function 'volume'
+  --> user_constraints.simi:18:25
+   |
+ 3 | constraint Shape {
+   |            ----- 'Shape' is declared here
+...
+18 |     let b: f64 = Shape::volume(Square { side: 1.0 });
+   |                         ^^^^^^ no such function
+
+error: aborting due to 5 previous errors

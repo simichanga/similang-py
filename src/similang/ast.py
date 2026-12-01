@@ -184,6 +184,8 @@ class VariantExpr(Expr):
     const_target: Type | None = field(default=None, kw_only=True)  # set when this is really `T::MAX` on a number type
     type_args: list[Ty] = field(default_factory=list, kw_only=True)  # Option::<i32>::None, as written
     type_arg_spans: list[Span] = field(default_factory=list, kw_only=True)
+    call_sym: Symbol | None = field(default=None, kw_only=True)  # set when this is really `Shape::area(x)`
+    constraint_call: bool = field(default=False, kw_only=True)  # a call through a constraint, not an enum variant
 
 
 @dataclass(eq=False)
@@ -458,7 +460,58 @@ class ExternFn(ItemInfo):
     sym: Symbol | None = field(default=None, kw_only=True)
 
 
-Item = Function | Let | StructDecl | EnumDecl | ExternFn
+@dataclass(eq=False)
+class Signature:
+    """fn area(s: Self) -> f64;  one function a constraint asks for; Self is the implementing type."""
+
+    name: str
+    params: list[Param]
+    ret: Ty
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    ret_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
+class ConstraintDecl(ItemInfo):
+    """constraint Shape { fn area(s: Self) -> f64; }  a named set of functions a type can provide."""
+
+    name: str
+    signatures: list[Signature]
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
+class ConstraintFn:
+    """A function a constraint asks for, with its types resolved (Self still standing for the implementing type)."""
+
+    params: list[Ty]
+    ret: Ty
+    sig: Signature
+
+
+@dataclass(eq=False)
+class ConstraintInfo:
+    key: str
+    decl: ConstraintDecl
+    functions: dict[str, ConstraintFn]
+
+
+@dataclass(eq=False)
+class ImplBlock(ItemInfo):
+    """impl Shape for Square { fn area(s: Square) -> f64 { ... } }  how one type meets one constraint."""
+
+    constraint: str
+    ty: Ty
+    functions: list[Function]
+    span: Span
+    constraint_module: str | None = None  # the import alias in `impl alias::Shape for ...`
+    constraint_span: Span = field(default=NO_SPAN, kw_only=True)
+    type_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+Item = Function | Let | StructDecl | EnumDecl | ExternFn | ConstraintDecl | ImplBlock
 
 
 @dataclass(eq=False)
@@ -519,3 +572,11 @@ class Program:
     @property
     def externs(self) -> list[ExternFn]:
         return [i for i in self.items if isinstance(i, ExternFn)]
+
+    @property
+    def constraints(self) -> list[ConstraintDecl]:
+        return [i for i in self.items if isinstance(i, ConstraintDecl)]
+
+    @property
+    def impls(self) -> list[ImplBlock]:
+        return [i for i in self.items if isinstance(i, ImplBlock)]

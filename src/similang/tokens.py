@@ -84,6 +84,8 @@ class T(Enum):
     EXTERN = auto()
     IMPORT = auto()
     PUB = auto()
+    CONSTRAINT = auto()
+    IMPL = auto()
     SIZEOF = auto()
     MATCH = auto()
 
@@ -113,6 +115,8 @@ KEYWORDS: dict[str, T] = {
     "extern": T.EXTERN,
     "import": T.IMPORT,
     "pub": T.PUB,
+    "constraint": T.CONSTRAINT,
+    "impl": T.IMPL,
     "sizeof": T.SIZEOF,
     "match": T.MATCH,
 }

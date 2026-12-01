@@ -62,6 +62,13 @@ class CheckerBase:
         self.generic_variants: dict[str, dict[str, list[Ty]]] = {}
         self.type_origin: dict[str, tuple[str, tuple[Ty, ...]]] = {}
         self.type_depth = 0
+        # user-defined constraints and the impls that meet them
+        self.constraint_scope: dict[str, dict[str, str]] = {}  # module -> source name -> constraint key
+        self.constraints: dict[str, A.ConstraintInfo] = {}
+        self.impls: dict[tuple[str, str], dict[str, A.Symbol]] = {}  # (constraint, type) -> function name -> symbol
+        self.impl_spans: dict[tuple[str, str], Span] = {}
+        self.impl_fns: list[A.Function] = []
+        self.self_types: dict[int, dict[str, Ty]] = {}  # an impl function -> what Self means in it
         self.expected: Ty | None = None  # the type the expression about to be checked is wanted as, if known
         self.loop_depth = 0
 
@@ -150,6 +157,27 @@ class CheckerBase:
         raise NotImplementedError
 
     def _check_member(self, ty: Ty, span: Span, what: str) -> Ty:
+        raise NotImplementedError
+
+    def _substitute(self, ty: Ty, mapping: dict[str, Ty], span: Span) -> Ty:
+        raise NotImplementedError
+
+    def _unify_type(self, pattern: Ty, actual: Ty, bindings: dict[str, Ty], names: set[str]) -> bool:
+        raise NotImplementedError
+
+    def _declare_constraints(self, program: A.Program) -> None:
+        raise NotImplementedError
+
+    def _declare_impls(self, program: A.Program) -> None:
+        raise NotImplementedError
+
+    def _resolve_constraint(self, text: str, span: Span) -> str | None:
+        raise NotImplementedError
+
+    def _constraint_key_of(self, name: str, module: str | None) -> str | None:
+        raise NotImplementedError
+
+    def _constraint_call(self, e: A.VariantExpr, key: str) -> Ty:
         raise NotImplementedError
 
     def _contains(self, root: str, name: str, visiting: set[str]) -> bool:

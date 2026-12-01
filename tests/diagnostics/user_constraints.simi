@@ -1,0 +1,20 @@
+struct Square { side: f64 }
+
+constraint Shape {
+    fn area(s: Self) -> f64;
+    fn sides(s: Self) -> i32;
+}
+
+impl Shape for Square {
+    fn area(s: Square) -> i32 { return 0; }
+}
+
+fn total<T>(a: T) -> f64 {
+    return Shape::area(a);
+}
+
+fn main() -> i32 {
+    let a: f64 = Shape::area(5);
+    let b: f64 = Shape::volume(Square { side: 1.0 });
+    return 0;
+}

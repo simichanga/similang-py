@@ -151,7 +151,7 @@ class Parser:
     def _sync_item(self) -> None:
         depth = 0
         while not self._at(T.EOF):
-            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM, T.EXTERN, T.IMPORT, T.PUB):
+            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM, T.EXTERN, T.IMPORT, T.PUB, T.CONSTRAINT, T.IMPL):
                 return
             if self._at(T.LBRACE):
                 depth += 1
@@ -189,14 +189,28 @@ class Parser:
                     item = self._enum()
                 elif self._at(T.EXTERN):
                     item = self._extern()
+                elif self._at(T.CONSTRAINT):
+                    item = self._constraint()
+                elif self._at(T.IMPL):
+                    if public:
+                        self._fail(
+                            "an impl can't be `pub`",
+                            self.tok.span,
+                            code="E0111",
+                            label="impls are visible wherever the program is built",
+                            help="remove `pub`",
+                        )
+                    item = self._impl()
                 else:
                     self._fail(
-                        f"expected 'fn', 'struct', 'enum', 'extern' or 'let' at top level, found {self.tok.describe()}",
+                        f"expected 'fn', 'struct', 'enum', 'constraint', 'impl', 'extern' or 'let' at top level, "
+                        f"found {self.tok.describe()}",
                         code="E0101",
                         label="expected a function, type or global",
                         help=(
                             "top-level code is 'fn name(...) -> T { ... }', 'struct Name { field: T }', "
-                            "'enum Name { Variant(T) }' or 'let name: T = value;'"
+                            "'enum Name { Variant(T) }', 'constraint Name { fn f(x: Self) -> T; }', "
+                            "'impl Name for Type { ... }' or 'let name: T = value;'"
                         ),
                     )
                 item.public = public
@@ -301,6 +315,63 @@ class Parser:
         self.aliases[alias] = imp
         self.imports.append(imp)
 
+    def _constraint(self) -> A.ConstraintDecl:
+        """constraint Name { fn f(x: Self) -> T; ... }"""
+        start = self._expect(T.CONSTRAINT, "'constraint'")
+        name = self._expect(T.IDENT, "a constraint name")
+        self._expect(T.LBRACE, "'{' after the constraint name")
+        signatures: list[A.Signature] = []
+        while not self._at(T.RBRACE, T.EOF):
+            fn_start = self._expect(T.FN, "'fn' to declare a function the constraint asks for")
+            fname = self._expect(T.IDENT, "the function's name")
+            self._expect(T.LPAREN, "'('")
+            params: list[A.Param] = []
+            if not self._at(T.RPAREN):
+                while True:
+                    pname = self._expect(T.IDENT, "parameter name")
+                    self._expect(T.COLON, "':' after parameter name")
+                    ty, ty_span = self._type_and_span()
+                    params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span))
+                    if not self._accept(T.COMMA):
+                        break
+            self._expect(T.RPAREN, "')'")
+            self._expect(T.ARROW, "'->' and a return type")
+            ret, ret_span = self._type_and_span()
+            end_sig = self._expect(T.SEMICOLON, "';' (a constraint only gives signatures, no bodies)")
+            signatures.append(
+                A.Signature(
+                    fname.text, params, ret, fn_start.span.to(end_sig.span), name_span=fname.span, ret_span=ret_span
+                )
+            )
+        end = self._expect(T.RBRACE, "'}' at the end of the constraint")
+        return A.ConstraintDecl(name.text, signatures, start.span.to(end.span), name_span=name.span)
+
+    def _impl(self) -> A.ImplBlock:
+        """impl Constraint for Type { fn f(x: Type) -> T { ... } ... }"""
+        start = self._expect(T.IMPL, "'impl'")
+        first = self._expect(T.IDENT, "the constraint this implements")
+        module = None
+        if first.text in self.aliases and self._at(T.COLONCOLON):
+            module = first.text
+            self._advance()
+            first = self._expect(T.IDENT, f"a constraint from module '{module}'")
+        self._expect(T.FOR, "'for' and the type that meets the constraint")
+        ty, ty_span = self._type_and_span()
+        self._expect(T.LBRACE, "'{'")
+        functions: list[A.Function] = []
+        while not self._at(T.RBRACE, T.EOF):
+            functions.append(self._function())
+        end = self._expect(T.RBRACE, "'}' at the end of the impl")
+        return A.ImplBlock(
+            first.text,
+            ty,
+            functions,
+            start.span.to(end.span),
+            constraint_module=module,
+            constraint_span=first.span,
+            type_span=ty_span,
+        )
+
     def _extern(self) -> A.ExternFn:
         """extern "C" fn name(a: T, b: U) -> R;"""
         start = self._expect(T.EXTERN, "'extern'")
@@ -372,7 +443,13 @@ class Parser:
             if self._accept(T.COLON):
                 while True:
                     bound = self._expect(T.IDENT, "a constraint, such as Numeric")
-                    bounds.append(bound.text)
+                    text = bound.text
+                    if text in self.aliases and self._at(T.COLONCOLON):  # module::Constraint
+                        self._advance()
+                        member = self._expect(T.IDENT, f"a constraint from module '{text}'")
+                        text = f"{text}::{member.text}"
+                        bound = Token(T.IDENT, text, bound.span.to(member.span))
+                    bounds.append(text)
                     spans.append(bound.span)
                     if not self._accept(T.PLUS):
                         break

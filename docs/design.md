@@ -104,7 +104,9 @@ Each phase lands green in CI before the next one starts.
    with no `use`; the standard library will ship as modules found in a std directory), `extern "C"` (done: scalars and
    pointers, with `sizeof`, enough to call malloc and free) and inline assembly. Extern signatures are limited to scalars and pointers
    until struct passing by value is lowered per platform ABI.
-5. **Generics.** (Slices 1 and 2 done: generic functions, structs and enums with the built-in
+5. **Generics.** (Slices 1 to 3 done; user-defined constraints are `constraint` blocks of signatures
+   with `impl C for Type` blocks, called as `C::f(x)` and dispatched statically; operators are not
+   granted by constraints, a decision deferred. Slices 1 and 2: generic functions, structs and enums with the built-in
    constraints Eq, Ordered, Numeric, Integer, Signed and Float, checked once against them and
    instantiated per set of types by re-checking a pristine copy of the tree; type arguments
    inferred from arguments, fields and the wanted type, or written with `::<...>`. Next:
