@@ -369,6 +369,33 @@ any size, so using one that you took from a variable, field, element or pointer 
     return move result;         // a local about to disappear
 
 A newly built value (a struct literal, a function's result) needs neither.""",
+    "E0265": """Using a variable after it was moved.
+
+    let a: Point = Point { x: 1, y: 2 };
+    let b: Point = move a;
+    println("{}", a.x);        // error: a was moved to b
+
+`move` hands a struct or enum over, so the variable it came from has nothing in it any more. It can be
+used again once it is assigned a new value (`a = Point { ... };`). If you need it afterwards, use `copy`
+instead of `move`. The check follows the program in order: a move in only one branch of an `if` or one
+arm of a `match` still counts afterwards, and so does a move inside a loop for the next time round it.""",
+    "E0266": """Returning a pointer to a local variable.
+
+    fn bad() -> *mut i32 {
+        let x: i32 = 5;
+        return &x;          // x is gone when bad returns
+    }
+
+A local variable (and a by-value parameter) lives in the function's own stack space, which is reused as
+soon as the function returns, so the pointer would point at something else. Return the value itself, or
+put the data on the heap with malloc and let the caller free it. The check follows the program in order,
+so a pointer variable that held `&x` and was later reassigned is fine to return.""",
+    "E0267": """Storing a pointer to a local variable where it outlives the function.
+
+Writing `&x` into a global, or through a pointer the caller gave you (`*out = &x;`, `out.field = &x;`),
+leaves the address in memory that is still there after the function returns, while x is not. Store the
+value instead, or allocate it on the heap. Storing it in another local, or passing it to a function you
+call, is fine.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

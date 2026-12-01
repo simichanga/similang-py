@@ -463,6 +463,10 @@ class DeclMixin(CheckerBase):
         self.scopes.pop()
         if len(self.diags.errors) == errors_before:  # a function that already has errors would only get noise
             self._check_transfers(fn)
+            if len(self.diags.errors) == errors_before:
+                self._check_moves(fn)
+            if len(self.diags.errors) == errors_before:
+                self._check_escapes(fn)
         if fn.ret is not Type.VOID and not always_returns(fn.body):
             diag = self.error(
                 "E0206",

@@ -249,7 +249,12 @@ copies the payload out, the one place this is implicit. In generic code a type p
 big unless a built-in constraint like `Numeric` says it is a number, since it might turn out to be a
 struct, so `fn first<T>(p: Pair<T, T>) -> T { return copy p.first; }` has to say so. Leaving the word
 out is error E0264 with both fixes offered (`move` first for a returned local), and
-`similang fix file.simi` adds them for you. `move` is a promise checked while compiling, not a
+`similang fix file.simi` adds them for you. After `move a`, the variable `a` can't be used again until it is
+assigned a new value, and using it is error E0265 that shows where it was moved and offers `copy`.
+The compiler follows the program in order: a move in only one branch of an `if` or one arm of a
+`match` still counts afterwards, a move inside a loop counts for the next time round unless the
+variable is assigned again first, and `return`, `break` and `continue` end a path. Only big values
+are tracked, so moving a number is just a copy. `move` is a promise checked while compiling, not a
 cleanup: nothing is freed for you.
 
 Pointers are raw, as in C: no ownership and no lifetimes, and they can be null. A pointer says
@@ -285,8 +290,24 @@ pointer with `p.field`, and `p[i]` indexes raw memory from `p` with no length to
 `*const` and `*mut` pointers to the same type compare with `==` and `!=`, and `null` takes the
 pointer type it is used as. There is no pointer arithmetic: convert with `as usize` and back for
 that. `as` converts a pointer to another pointer type, or to and from a 64-bit integer, and a
-string literal to `*const u8` (literals live in read-only memory, so never `*mut u8`). Taking the
-address of a local that outlives it is your problem; that check is not built yet.
+string literal to `*const u8` (literals live in read-only memory, so never `*mut u8`).
+
+The address of a local variable can't leave the function that owns it, because that storage is reused
+the moment the function returns. The compiler follows the function in order and refuses to return such
+an address (E0266), or to store one in a global or through a pointer the caller gave you (E0267):
+
+```
+fn bad() -> *mut i32 {
+    let x: i32 = 5;
+    return &x;                // error: x is gone when bad returns
+}
+```
+
+This holds for `&x`, for a variable that holds it, and for a struct built with it in a field, and for
+the address of a by-value parameter. Storing it in another local, or passing it to a function, is fine,
+and since the check tracks what a pointer holds as the function runs, `p = &x; p = heap; return p;` is
+accepted. There are no lifetime annotations and no borrow checker. What it can't see is a function you
+call that keeps a pointer it was handed, or a pointer read back out of memory.
 
 Every dereference checks for null and stops with the line number instead of crashing.
 That is the first of the named safety checks, on by default; `--disable-check null`

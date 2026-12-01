@@ -84,12 +84,12 @@ and errors that say what to write instead. The rules, decided with the owner:
   works only on whole local variables and parameters. A pattern binding in a `match` always copies
   the payload out, the one documented exception. In generic code a type parameter with no built-in
   constraint counts as big, since it might be a struct. (The `copy` and `move` syntax, the
-  check that big values say which, `similang fix` and E0263 are shipped. Next: the move checker
-  that makes use after a move an error.)
+  check that big values say which, `similang fix` and E0263 are shipped. The move checker, a dataflow
+  pass that makes use after a move an error, is shipped too.)
 - **Pointers to locals can't escape.** The compiler refuses to return, or to store into a global or
   through a pointer, an address of a local variable or parameter, tracking what a pointer holds as
   the function runs (so reassigning it clears the problem). It can't see everything, for example a
-  callee that keeps a pointer it was handed. (Planned.)
+  callee that keeps a pointer it was handed. (Shipped: E0266 and E0267, on the same dataflow walker as the move checker.)
 - **No destructors.** Nothing is freed automatically; `move` is a compile-time guarantee against
   using or freeing something twice, not a cleanup. There is no garbage collector.
 

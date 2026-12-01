@@ -1,0 +1,61 @@
+error[E0266]: returning a pointer to 'x', a local that is gone once the function returns
+ --> escapes.simi:6:12
+  |
+6 |     return &x;
+  |            ^^ this refers to a local variable
+  |            |
+  |            the address of 'x' is taken here
+  |
+  = help: return the value itself (`return move x;` for a struct), or put it on the heap with malloc and let the caller free it
+
+error[E0266]: returning a pointer to 'x', a local that is gone once the function returns
+  --> escapes.simi:11:12
+   |
+10 |     let p: *mut i32 = &x;
+   |                       -- the address of 'x' is taken here
+11 |     return p;
+   |            ^ this refers to a local variable
+   |
+   = help: return the value itself (`return move x;` for a struct), or put it on the heap with malloc and let the caller free it
+
+error[E0266]: returning a pointer to 'x', a local that is gone once the function returns
+  --> escapes.simi:22:12
+   |
+21 |     let n: Node = Node { v: 2, next: &x };
+   |                                      -- the address of 'x' is taken here
+22 |     return move n;
+   |            ^^^^^^ this refers to a local variable
+   |
+   = help: return the value itself (`return move x;` for a struct), or put it on the heap with malloc and let the caller free it
+
+error[E0267]: storing a pointer to 'x' where it outlives the function
+  --> escapes.simi:26:5
+   |
+26 |     slot = &x;
+   |     ^^^^   -- the address of 'x' is taken here
+   |     |
+   |     stored in memory that is still there after this function returns
+   |
+   = help: give the caller the data to keep (the value, not its address), or put it on the heap
+
+error[E0267]: storing a pointer to 'x' where it outlives the function
+  --> escapes.simi:30:5
+   |
+30 |     *out = &x;
+   |     ^^^^   -- the address of 'x' is taken here
+   |     |
+   |     stored in memory that is still there after this function returns
+   |
+   = help: give the caller the data to keep (the value, not its address), or put it on the heap
+
+error[E0266]: returning a pointer to 'p', a local that is gone once the function returns
+  --> escapes.simi:33:12
+   |
+33 |     return &p;
+   |            ^^ this refers to a local variable
+   |            |
+   |            the address of 'p' is taken here
+   |
+   = help: return the value itself (`return move x;` for a struct), or put it on the heap with malloc and let the caller free it
+
+error: aborting due to 6 previous errors

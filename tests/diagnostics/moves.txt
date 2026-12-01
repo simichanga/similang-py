@@ -1,0 +1,57 @@
+error[E0265]: 'a' was moved and can't be used
+ --> moves.simi:6:19
+  |
+5 |     let b: Point = move a;
+  |                    ---- 'a' was moved here
+6 |     println("{}", a.x);
+  |                   ^ used here after it was moved
+  |
+  = help: after `move`, a variable can't be used until it is assigned again
+help: copy it instead, so it is still there afterwards
+  |
+5 |     let b: Point = copy a;
+  |                    ~~~~
+
+error[E0265]: 'b' was moved and can't be used
+ --> moves.simi:8:15
+  |
+7 |     take(move b);
+  |          ---- 'b' was moved here
+8 |     take(copy b);
+  |               ^ used here after it was moved
+  |
+  = help: after `move`, a variable can't be used until it is assigned again
+help: copy it instead, so it is still there afterwards
+  |
+7 |     take(copy b);
+  |          ~~~~
+
+error[E0265]: 'c' was moved and can't be used
+  --> moves.simi:14:19
+   |
+13 |     if m > 0 { take(move c); }
+   |                     ---- 'c' was moved here
+14 |     println("{}", c.x);
+   |                   ^ used here after it was moved
+   |
+   = help: after `move`, a variable can't be used until it is assigned again
+help: copy it instead, so it is still there afterwards
+   |
+13 |     if m > 0 { take(copy c); }
+   |                     ~~~~
+
+error[E0265]: 'd' was moved and can't be used
+  --> moves.simi:18:19
+   |
+18 |         take(move d);
+   |              ---- ^ used here after it was moved
+   |              |
+   |              'd' was moved here
+   |
+   = help: after `move`, a variable can't be used until it is assigned again
+help: copy it instead, so it is still there afterwards
+   |
+18 |         take(copy d);
+   |              ~~~~
+
+error: aborting due to 4 previous errors

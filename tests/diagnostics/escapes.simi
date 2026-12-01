@@ -1,0 +1,42 @@
+struct Node { v: i32, next: *mut Node }
+let slot: *mut i32 = null;
+
+fn leak() -> *mut i32 {
+    let x: i32 = 5;
+    return &x;
+}
+fn via_var() -> *mut i32 {
+    let x: i32 = 5;
+    let p: *mut i32 = &x;
+    return p;
+}
+fn reassigned(heap: *mut i32) -> *mut i32 {
+    let x: i32 = 5;
+    let p: *mut i32 = &x;
+    p = heap;
+    return p;
+}
+fn in_a_struct() -> Node {
+    let x: Node = Node { v: 1, next: null };
+    let n: Node = Node { v: 2, next: &x };
+    return move n;
+}
+fn into_global() -> void {
+    let x: i32 = 1;
+    slot = &x;
+}
+fn through_out(out: *mut *mut i32) -> void {
+    let x: i32 = 1;
+    *out = &x;
+}
+fn param_address(p: Node) -> *mut Node {
+    return &p;
+}
+fn fine(out: *mut i32, a: *mut i32) -> *mut i32 {
+    let x: i32 = 1;
+    let local: *mut i32 = &x;
+    *local = 2;
+    *out = *local;
+    return a;
+}
+fn main() -> i32 { return 0; }

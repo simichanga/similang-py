@@ -168,6 +168,15 @@ class CheckerBase:
     def _check_transfers(self, fn: A.Function) -> None:
         raise NotImplementedError
 
+    def _check_moves(self, fn: A.Function) -> None:
+        raise NotImplementedError
+
+    def _check_escapes(self, fn: A.Function) -> None:
+        raise NotImplementedError
+
+    def _is_aggregate(self, ty: Ty) -> bool:
+        raise NotImplementedError
+
     def _substitute(self, ty: Ty, mapping: dict[str, Ty], span: Span) -> Ty:
         raise NotImplementedError
 

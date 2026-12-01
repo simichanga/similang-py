@@ -1,0 +1,24 @@
+struct Point { x: i32, y: i32 }
+fn take(p: Point) -> void { }
+fn main() -> i32 {
+    let a: Point = Point { x: 1, y: 2 };
+    let b: Point = move a;
+    println("{}", a.x);
+    take(move b);
+    take(copy b);
+    let c: Point = Point { x: 3, y: 4 };
+    let n: i32 = 5;
+    let m: i32 = move n;
+    println("{}", n);
+    if m > 0 { take(move c); }
+    println("{}", c.x);
+    let d: Point = Point { x: 5, y: 6 };
+    let k: i32 = 0;
+    while k < 3 {
+        take(move d);
+        k += 1;
+    }
+    a = Point { x: 0, y: 0 };
+    println("{}", a.x);
+    return 0;
+}
