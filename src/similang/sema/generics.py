@@ -21,6 +21,7 @@ from typing import Any
 from similang import ast as A
 from similang.constraints import NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
 from similang.diagnostics import Span
+from similang.profile import walk
 from similang.sema.base import CheckerBase, known, mangle, show
 from similang.sema.packs import expand_pack
 from similang.types import (
@@ -90,9 +91,10 @@ class GenericMixin(CheckerBase):
             p.ty = self._resolve(p.ty, known(p.type_span, p.span))
         fn.ret = self._resolve(fn.ret, known(fn.ret_span, fn.span))
         self.type_args, self.generic_bounds = {}, None
+        pack_min = 0
         for tp in fn.type_params:
             if tp.pack:
-                self._bind_pack(fn, tp)
+                pack_min = self._bind_pack(fn, tp)
         params: list[Ty] = [p.ty for p in fn.params]
         symbol = A.Symbol(
             fn.name,
@@ -105,11 +107,12 @@ class GenericMixin(CheckerBase):
             generic=A.GenericInfo(fn.type_params),
             param_const=[not p.mutable for p in fn.params],
             variadic=bool(fn.params) and fn.params[-1].variadic,
+            pack_min=pack_min,
         )
         fn.sym = self.scopes.declare(symbol)
         fn.name = fn.sym.name = mangle(fn.module, fn.name)
 
-    def _bind_pack(self, fn: A.Function, tp: A.TypeParam) -> None:
+    def _bind_pack(self, fn: A.Function, tp: A.TypeParam) -> int:
         """A pack `...Ts` is the type of the variadic parameter, `args: ...Ts`, and nothing else."""
         member = ParamType(tp.name)
         last = fn.params[-1] if fn.params else None
@@ -120,9 +123,20 @@ class GenericMixin(CheckerBase):
             self.error("E0271", f"the pack {tp.name} must be the type of the variadic parameter", tp.name_span).primary(
                 f"{tp.name} stands for a list of types"
             ).help(f"declare the parameter as `args: ...{tp.name}`, as the last one")
-            return
+            return 0
         if any(self._mentions(t, tp.name) for t in others):
             self.error("E0271", f"the pack {tp.name} can only be the type of the variadic parameter", tp.name_span)
+        # the body reads args[k] for some k written out: the call must supply at least that many
+        most = -1
+        for node in walk(fn.body):
+            if (
+                isinstance(node, A.Index)
+                and isinstance(node.array, A.Name)
+                and node.array.name == last.name
+                and isinstance(node.index, A.IntLit)
+            ):
+                most = max(most, node.index.value)
+        return most + 1
 
     def _mentions(self, ty: Ty, name: str) -> bool:
         if isinstance(ty, ParamType):
@@ -821,6 +835,14 @@ class GenericMixin(CheckerBase):
                     f"{tp.name} appears in no argument"
                 ).help(f"say which type: {shown}::<i32>(...)")
                 return Type.ERROR
+        if pack_tp is not None and len(pack_types) < sym.pack_min:
+            self.error(
+                "E0271",
+                f"'{shown}' reads element {sym.pack_min - 1} of its pack, so it needs at least "
+                f"{sym.pack_min} argument(s) for it, {len(pack_types)} given",
+                e.span,
+            ).primary(f"{len(pack_types)} given").secondary(sym.span, f"'{shown}' is defined here")
+            return Type.ERROR
         bounds: list[tuple[A.TypeParam, Ty, Span]] = [(tp, bindings[tp.name], e.span) for tp in params if not tp.pack]
         if pack_tp is not None:
             bounds += [(pack_tp, t, e.args[fixed + k].span) for k, t in enumerate(pack_types)]

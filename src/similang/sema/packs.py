@@ -40,6 +40,17 @@ def expand_pack(fn: A.Function, elems: tuple[Ty, ...]) -> None:
     _rewrite(fn.body, pack, names, elems)
 
 
+def _rewrite_list(items: list[Any], pack: str, names: list[str], elems: tuple[Ty, ...]) -> list[Any]:
+    """Rewrite each item; `...args` in an argument list becomes one argument per member of the pack."""
+    out: list[Any] = []
+    for item in items:
+        if isinstance(item, A.Spread) and isinstance(item.operand, A.Name) and item.operand.name == pack:
+            out.extend(A.Name(item.span, name) for name in names)
+        else:
+            out.append(_rewrite(item, pack, names, elems))
+    return out
+
+
 def _rewrite(node: Any, pack: str, names: list[str], elems: tuple[Ty, ...]) -> Any:
     """Unroll `for x in pack` and fold `len(pack)` in the tree under `node`; returns the node to use in its place."""
     if isinstance(node, A.ForIn) and node.iter.name == pack:
@@ -51,6 +62,14 @@ def _rewrite(node: Any, pack: str, names: list[str], elems: tuple[Ty, ...]) -> A
             _rewrite(body, pack, names, elems)
             blocks.append(A.Block(node.span, [bind, body]))
         return A.Block(node.span, blocks)
+    if (
+        isinstance(node, A.Index)
+        and isinstance(node.array, A.Name)
+        and node.array.name == pack
+        and isinstance(node.index, A.IntLit)
+        and 0 <= node.index.value < len(names)
+    ):
+        return A.Name(node.span, names[node.index.value])  # args[2] is just the third parameter
     if (
         isinstance(node, A.Call)
         and node.callee == "len"
@@ -67,7 +86,7 @@ def _rewrite(node: Any, pack: str, names: list[str], elems: tuple[Ty, ...]) -> A
             continue
         value = getattr(node, f.name)
         if isinstance(value, list):
-            setattr(node, f.name, [_rewrite(v, pack, names, elems) for v in value])
+            setattr(node, f.name, _rewrite_list(value, pack, names, elems))
         elif is_dataclass(value) and not isinstance(value, type):
             setattr(node, f.name, _rewrite(value, pack, names, elems))
     return node

@@ -580,8 +580,18 @@ looked up at run time. The rules: the pack is the last type parameter, belongs t
 struct or an enum), and is the type of the variadic parameter and nothing else; `args` itself is not a
 value, so it can only be walked or measured; each `x` is a constant copy of its argument, which for a
 struct means `copy x` to pass it on; the types are always inferred from the arguments, never written
-with `::<...>`; and an array can't be spread into a pack (use `...T` for that). Forwarding a pack to
-another variadic function is not supported yet.
+with `::<...>`; and an array can't be spread into a pack (use `...T` for that).
+
+Two more things a body can do with a pack. It can read one position by a number written out,
+`args[0]`, `args[1]`, and each position counts as a type of its own that meets the pack's constraint
+(so `args[0] + args[1]` is refused like `T + U` would be, while `copy args[0]` can be handed to a
+function the constraint allows). The call then has to supply at least that many arguments, and says so
+at the call if it doesn't. And it can forward the pack to another pack function, `show(...args)`, also
+after other arguments, `labelled(7, ...args)`; the callee's constraint has to be one the forwarding
+function's own constraint promises. Forwarding is only to another pack function (a homogeneous
+`...T` can't be checked against members of different types), the callee's fixed parameters and
+result can't be generic, and each instance forwards its own list of types, so
+`wrapper(1, 2.5)` builds `labelled` and `show` for `(i32, f64)` too.
 
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 

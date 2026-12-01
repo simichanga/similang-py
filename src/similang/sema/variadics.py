@@ -22,7 +22,7 @@ from __future__ import annotations
 from similang import ast as A
 from similang.diagnostics import Span
 from similang.sema.base import CheckerBase
-from similang.types import ArrayType, PointerType, Ty, Type
+from similang.types import ArrayType, ParamType, PointerType, Ty, Type
 
 C_VARARG_TYPES = (Type.I32, Type.U32, Type.I64, Type.U64, Type.ISIZE, Type.USIZE, Type.F64)
 
@@ -62,6 +62,82 @@ class VariadicMixin(CheckerBase):
                 return last
             return last.element
         return sym.params[i] if i < n else None
+
+    def _pack_index(self, e: A.Index, sym: A.Symbol) -> Ty:
+        """`args[2]` on a pack: the index is a number written out, and each position is a type of its own."""
+        assert isinstance(e.array, A.Name) and isinstance(sym.ty, ParamType)
+        e.array.sym, e.array.ty = sym, sym.ty
+        self._value(e.index)
+        if not isinstance(e.index, A.IntLit):
+            self.error("E0271", "a pack is indexed with a number written out, like args[0]", e.index.span).primary(
+                "not a constant"
+            ).help("the argument at each position has its own type, so which one is read can't depend on a variable")
+            return Type.ERROR
+        pack = sym.ty.name
+        name = f"{pack}#{e.index.value}"
+        # a position behaves like a type parameter of its own that meets whatever the pack's constraint says
+        if name not in self.generic_bounds_for():
+            self.generic_params[name] = self.generic_params[pack]
+            self.generic_caps[name] = self.generic_caps[pack]
+            self.generic_bounds_for()[name] = self.generic_bounds_for()[pack]
+        return ParamType(name)
+
+    def generic_bounds_for(self) -> dict[str, set[str]]:
+        assert self.generic_bounds is not None
+        return self.generic_bounds
+
+    def _forward_pack(self, e: A.Call, sym: A.Symbol | None) -> Ty | None:
+        """`other(a, ...args)` where args is this function's pack: checked once, spliced per instance."""
+        if not e.args or not isinstance(e.args[-1], A.Spread) or not isinstance(e.args[-1].operand, A.Name):
+            return None
+        spread = e.args[-1]
+        assert isinstance(spread.operand, A.Name)
+        mine = self.scopes.lookup(spread.operand.name)
+        if mine is None or not (isinstance(mine.ty, ParamType) and mine.ty.pack) or sym is None:
+            return None
+        shown = e.callee if e.module is None else f"{e.module}::{e.callee}"
+        if sym.kind is not A.SymbolKind.FUNCTION or not sym.pack or sym.generic is None:
+            self.error("E0271", f"a pack can only be forwarded to another pack function, not '{shown}'", spread.span)
+            return Type.ERROR
+        fixed = len(sym.params) - 1
+        before = e.args[:-1]
+        if len(before) < fixed:
+            self.error(
+                "E0205", f"'{shown}' takes at least {fixed} argument(s) before its pack, {len(before)} given", e.span
+            )
+            return Type.ERROR
+        if any(self._has_param(p) for p in sym.params[:fixed]) or self._has_param(sym.ty):
+            self.error(
+                "E0271",
+                f"can't forward a pack to '{shown}': its fixed parameters and result must not be generic",
+                e.span,
+            )
+            return Type.ERROR
+        for i, arg in enumerate(before):
+            self._expr_hint(arg, sym.params[i] if i < fixed else None)
+        members: list[Ty] = []
+        for i, arg in enumerate(before):
+            if i < fixed:
+                e.args[i] = self._coerce(arg, sym.params[i], f"argument {i + 1} of '{shown}'")
+            elif arg.ty is not Type.ERROR:
+                members.append(self._default(arg))
+        members.append(ParamType(mine.ty.name))  # the forwarded members: each meets this pack's constraint
+        callee_pack = next(tp for tp in sym.generic.params if tp.pack)
+        for member in members:
+            for constraint in callee_pack.bounds:
+                if not self._meets(member, constraint):
+                    self.error(
+                        "E0248",
+                        f"{member} doesn't meet the constraint {constraint} that {callee_pack.name} needs",
+                        spread.span,
+                    ).primary(f"the pack {mine.ty.name} doesn't promise {constraint}").secondary(
+                        sym.span, f"'{shown}' requires {callee_pack.name}: {constraint}"
+                    ).help(f"add the constraint to this function's pack: ...{mine.ty.name}: {constraint}")
+                    return Type.ERROR
+        spread.operand.sym, spread.operand.ty = mine, mine.ty
+        e.sym = sym
+        e.callee = sym.name
+        return sym.ty
 
     def _expected_arg(self, sym: A.Symbol | None, i: int, spread: bool) -> Ty | None:
         if sym is None or sym.kind is not A.SymbolKind.FUNCTION:

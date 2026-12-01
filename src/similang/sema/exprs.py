@@ -474,6 +474,10 @@ class ExprMixin(CheckerBase):
         return EnumType(decl.name)
 
     def _index(self, e: A.Index) -> Ty:
+        if isinstance(e.array, A.Name):
+            found = self.scopes.lookup(e.array.name)
+            if found is not None and isinstance(found.ty, ParamType) and found.ty.pack:
+                return self._pack_index(e, found)
         inner = isinstance(e.array, A.Index)
         if isinstance(e.array, A.Index):  # a[i][j]: the first index must give an array
             arr = e.array.ty = self._index(e.array)
@@ -796,6 +800,9 @@ class ExprMixin(CheckerBase):
 
     def _call(self, e: A.Call) -> Ty:
         sym = self.scopes.lookup(e.callee) if e.module is None else self._module_symbol(e.module, e.callee, e.span)
+        forwarded = self._forward_pack(e, sym)
+        if forwarded is not None:
+            return forwarded
         spread = self._unwrap_spread(e, sym)
         self.pack_ok = sym is not None and sym.kind is A.SymbolKind.BUILTIN and sym.name == "len"
         for i, arg in enumerate(e.args):

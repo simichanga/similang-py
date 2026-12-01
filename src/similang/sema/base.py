@@ -182,6 +182,15 @@ class CheckerBase:
     def _is_place(e: A.Expr) -> bool:
         raise NotImplementedError
 
+    def _forward_pack(self, e: A.Call, sym: A.Symbol | None) -> Ty | None:
+        raise NotImplementedError
+
+    def _meets(self, ty: Ty, constraint: str) -> bool:
+        raise NotImplementedError
+
+    def _pack_index(self, e: A.Index, sym: A.Symbol) -> Ty:
+        raise NotImplementedError
+
     def _unwrap_spread(self, e: A.Call, sym: A.Symbol | None) -> bool:
         raise NotImplementedError
 

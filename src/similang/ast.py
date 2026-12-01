@@ -45,6 +45,7 @@ class Symbol:
     const_span: Span = NO_SPAN  # where `const` was written, for the fix-it that turns it into `let`
     variadic: bool = False  # the last parameter takes any number of arguments (it is a [T] view)
     c_variadic: bool = False  # an extern "C" function declared with a trailing `...`
+    pack_min: int = 0  # a pack function that reads args[k] needs at least k + 1 arguments for the pack
 
     @property
     def is_variable(self) -> bool:

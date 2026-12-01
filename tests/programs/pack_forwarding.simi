@@ -1,0 +1,29 @@
+struct Point { x: i32, y: i32 }
+constraint Describe { fn describe(x: Self) -> i32; }
+impl Describe for i32 { fn describe(x: i32) -> i32 { return x; } }
+impl Describe for Point { fn describe(p: Point) -> i32 { return p.x + p.y; } }
+
+fn show<...Ts: Printable>(args: ...Ts) -> void {
+    for x in args { println("  {}", x); }
+}
+fn labelled<...Ts: Printable>(tag: i32, args: ...Ts) -> void {
+    println("{}: {} values", tag, len(args));
+    show(...args);
+}
+fn wrapper<...Ts: Printable>(args: ...Ts) -> void {
+    labelled(7, ...args);
+    labelled(8, true, ...args);
+}
+fn first_and_last<...Ts: Describe>(args: ...Ts) -> i32 {
+    return Describe::describe(copy args[0]) * 100 + Describe::describe(copy args[2]);
+}
+fn swap_ends<...Ts: Numeric>(args: ...Ts) -> f64 {
+    return args[0] as f64 - args[1] as f64;
+}
+
+fn main() -> i32 {
+    wrapper(1, 2.5);
+    println("{}", first_and_last(3, Point { x: 1, y: 1 }, 4));
+    println("{}", swap_ends(10 as u8, 2.5));
+    return 0;
+}

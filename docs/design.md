@@ -153,7 +153,8 @@ Each phase lands green in CI before the next one starts.
    shipped: the trailing arguments become one array literal during checking, so every later pass sees an
    ordinary `const [T]` argument. Heterogeneous packs are shipped too: `<...Ts: C>(args: ...Ts)` with a compile-time
    `for x in args`, checked once against `C` and unrolled per call by rewriting the pristine copy, so
-   the later passes never see a pack. Not yet: forwarding a pack, and indexing it by a constant.) Needed so containers can be written in similang. Functions and
+   the later passes never see a pack. A pack can also be forwarded to another pack function, and read by a constant index `args[k]`,
+   each position being a type parameter of its own in the one-time check.) Needed so containers can be written in similang. Functions and
    structs generic over types, monomorphised, with named constraints.
 6. **Standard library written in similang.** Dynamic containers, strings and
    formatting as ordinary modules over the allocator.

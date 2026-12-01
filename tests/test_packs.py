@@ -103,7 +103,7 @@ BODY_MISTAKES = [
     ("fn f<...Ts: Printable>(args: ...Ts) -> void { for x in args { if x == x { } } }", "isn't available"),
     ('fn f<...Ts>(args: ...Ts) -> void { for x in args { println("{}", x); } }', "isn't available"),
     ("fn f<...Ts>(args: ...Ts) -> i32 { let a: i32 = args; return 0; }", "is a pack of different types"),
-    ("fn f<...Ts>(args: ...Ts) -> i32 { return args[0]; }", "is a pack of different types"),
+    ("fn f<...Ts>(args: ...Ts) -> i32 { return args[0]; }", "expects i32, found Ts#0"),
     ("fn f<...Ts>(args: ...Ts) -> void { for x in args { x = x; } }", "declared with const"),
     ("fn f(xs: ...i32) -> void { for x in xs { } }", "only walks a pack"),
     ("fn f() -> void { for x in nothing { } }", "undefined variable 'nothing'"),
