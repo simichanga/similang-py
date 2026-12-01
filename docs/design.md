@@ -86,6 +86,11 @@ and errors that say what to write instead. The rules, decided with the owner:
   constraint counts as big, since it might be a struct. (The `copy` and `move` syntax, the
   check that big values say which, `similang fix` and E0263 are shipped. The move checker, a dataflow
   pass that makes use after a move an error, is shipped too.)
+- **Arrays hold any sized type.** Numbers, bools, pointers, structs and enums (shipped; arrays of
+  arrays and struct-holding global arrays wait). An array parameter `[T]` is a lent view; a view
+  written `const a: [T]` can't be written through, and a constant array can only be lent to a
+  `const` parameter (E0268). A whole array is duplicated or handed over with `copy a` / `move a`,
+  the same words and the same move checker as structs; lending to a function needs neither.
 - **Pointers to locals can't escape.** The compiler refuses to return, or to store into a global or
   through a pointer, an address of a local variable or parameter, tracking what a pointer holds as
   the function runs (so reassigning it clears the problem). It can't see everything, for example a
@@ -129,7 +134,7 @@ Each phase lands green in CI before the next one starts.
    references and the heap, with the safety checker as its own pass. Structs are nominal types; their
    fields live in a struct table beside the checker and the code generator rather than in
    the type, so a type can later refer to itself through a pointer. Still to come for
-   structs: array fields, arrays of structs, struct globals and `==`.
+   structs: array fields, struct globals and `==`.
 4. **Modules and interop.** `import "path" as name;` with qualified `name::item` access and
    `pub` (done, for functions, globals, structs and enums; names are always qualified,
    with no `use`; the standard library will ship as modules found in a std directory), `extern "C"` (done: scalars and

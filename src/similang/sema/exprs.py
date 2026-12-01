@@ -250,7 +250,11 @@ class ExprMixin(CheckerBase):
         e.target = self._resolve(e.target, known(e.type_span, e.span))
         if e.target is Type.ERROR:
             return Type.ERROR
-        if e.target is Type.VOID or isinstance(e.target, ArrayType) or e.target is Type.STR:
+        if (
+            e.target is Type.VOID
+            or e.target is Type.STR
+            or (isinstance(e.target, ArrayType) and e.target.length is None)
+        ):
             self.error("E0242", f"{e.target} has no size to ask for", known(e.type_span, e.span)).primary(
                 "not a sized type"
             ).help("sizeof works on numbers, bools, pointers, structs and enums")
@@ -831,4 +835,26 @@ class ExprMixin(CheckerBase):
         for i, (arg, pty) in enumerate(zip(e.args, sym.params, strict=True)):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
             e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)
+        self._check_lent_arrays(e, sym, shown)
         return sym.ty
+
+    def _check_lent_arrays(self, e: A.Call, sym: A.Symbol, shown: str) -> None:
+        """A constant array can only be lent to a `const` parameter: any other might write to it."""
+        for i, arg in enumerate(e.args):
+            if i >= len(sym.params) or i >= len(sym.param_const) or sym.param_const[i]:
+                continue
+            pty = sym.params[i]
+            if not (isinstance(pty, ArrayType) and pty.length is None):
+                continue
+            if not isinstance(arg, A.Name):
+                continue
+            why = self._write_block(arg)
+            if why is None or why[0] != "binding":
+                continue
+            diag = self.error(
+                "E0268", f"can't lend the constant '{arg.name}' to a parameter that may write to it", arg.span
+            )
+            diag.primary("this array is constant")
+            if i < len(sym.param_spans):
+                diag.secondary(sym.param_spans[i], "this parameter can be written through")
+            diag.help("if the function only reads, declare the parameter `const`: `fn f(const a: [T])`")

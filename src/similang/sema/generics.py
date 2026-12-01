@@ -21,7 +21,18 @@ from similang import ast as A
 from similang.constraints import NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
 from similang.diagnostics import Span
 from similang.sema.base import CheckerBase, known, mangle, show
-from similang.types import STORABLE, TYPE_NAMES, EnumType, NamedType, ParamType, PointerType, StructType, Ty, Type
+from similang.types import (
+    STORABLE,
+    TYPE_NAMES,
+    ArrayType,
+    EnumType,
+    NamedType,
+    ParamType,
+    PointerType,
+    StructType,
+    Ty,
+    Type,
+)
 
 MAX_INSTANCE_DEPTH = 32  # a generic that instantiates itself with ever-larger types is stopped here
 
@@ -52,6 +63,8 @@ def type_key(ty: Ty) -> str:
     """A type as it appears in the name of an instance: unique, and readable in a symbol table."""
     if isinstance(ty, PointerType):
         return ("*mut " if ty.mutable else "*const ") + type_key(ty.pointee)
+    if isinstance(ty, ArrayType):
+        return f"[{type_key(ty.element)}{'' if ty.length is None else f'; {ty.length}'}]"
     if isinstance(ty, StructType | EnumType):
         return ty.name
     return str(ty)
@@ -83,6 +96,7 @@ class GenericMixin(CheckerBase):
             [p.span for p in fn.params],
             public=fn.public,
             generic=A.GenericInfo(fn.type_params),
+            param_const=[not p.mutable for p in fn.params],
         )
         fn.sym = self.scopes.declare(symbol)
         fn.name = fn.sym.name = mangle(fn.module, fn.name)
@@ -295,6 +309,8 @@ class GenericMixin(CheckerBase):
             return True
         if isinstance(ty, PointerType):
             return self._has_param(ty.pointee)
+        if isinstance(ty, ArrayType):
+            return self._has_param(ty.element)
         if isinstance(ty, StructType | EnumType):
             origin = self.type_origin.get(ty.name)
             return origin is not None and any(self._has_param(a) for a in origin[1])
@@ -307,6 +323,9 @@ class GenericMixin(CheckerBase):
         if isinstance(ty, PointerType):
             inner = self._substitute(ty.pointee, mapping, span)
             return Type.ERROR if inner is Type.ERROR else PointerType(inner, ty.mutable)
+        if isinstance(ty, ArrayType):
+            element = self._substitute(ty.element, mapping, span)
+            return Type.ERROR if element is Type.ERROR else ArrayType(element, ty.length)
         if isinstance(ty, StructType | EnumType):
             origin = self.type_origin.get(ty.name)
             if origin is not None and any(self._has_param(a) for a in origin[1]):
@@ -669,6 +688,12 @@ class GenericMixin(CheckerBase):
                 and (pattern.mutable == actual.mutable or (actual.mutable and not pattern.mutable))
                 and self._unify_type(pattern.pointee, actual.pointee, bindings, names)
             )
+        if isinstance(pattern, ArrayType):  # [T] as a parameter accepts an array of any length
+            return (
+                isinstance(actual, ArrayType)
+                and (pattern.length is None or pattern.length == actual.length)
+                and self._unify_type(pattern.element, actual.element, bindings, names)
+            )
         if isinstance(pattern, StructType | EnumType) and type(actual) is type(pattern):
             mine, theirs = self.type_origin.get(pattern.name), self.type_origin.get(actual.name)
             if mine and theirs and mine[0] == theirs[0]:  # two instances of one generic: match their arguments
@@ -755,6 +780,7 @@ class GenericMixin(CheckerBase):
         for i, (arg, pty) in enumerate(zip(e.args, concrete, strict=True)):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
             e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)
+        self._check_lent_arrays(e, sym, shown)
         e.callee = sym.name
         e.sym = sym
         if self.generic_bounds is not None:  # inside a generic body: the types are still parameters, nothing to build
@@ -799,6 +825,7 @@ class GenericMixin(CheckerBase):
             [p.ty for p in clone.params],
             [p.span for p in clone.params],
             public=sym.public,
+            param_const=[not p.mutable for p in clone.params],
         )
         clone.sym = symbol
         self.instances[key] = symbol

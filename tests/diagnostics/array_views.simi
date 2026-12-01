@@ -1,0 +1,15 @@
+fn read(const a: [i32]) -> i32 { return a[0]; }
+fn write(a: [i32]) -> void { a[0] = 1; }
+fn bad(const a: [i32]) -> void { a[0] = 1; }
+fn pass_on(const a: [i32]) -> void { write(a); }
+fn main() -> i32 {
+    const fixed: [i32; 3] = [1, 2, 3];
+    let live: [i32; 3] = [4, 5, 6];
+    write(fixed);
+    read(fixed);
+    read(live);
+    let copy1: [i32; 3] = live;
+    let copy2: [i32; 3] = copy live;
+    let moved: [i32; 3] = move live;
+    return 0;
+}

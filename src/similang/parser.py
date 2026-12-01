@@ -240,14 +240,14 @@ class Parser:
                 )
             return PointerType(self._type(), mutable)
         if self._accept(T.LBRACKET):
-            elem_tok = self._expect(T.TYPE, "an element type")
+            element = self._type()  # numbers, bools, pointers, structs and enums (the checker rejects the rest)
             length = None
             if self._accept(T.SEMICOLON):
                 size = self._expect(T.INT, "the array length")
                 assert isinstance(size.value, int)
                 length = size.value
             self._expect(T.RBRACKET, "']'")
-            return ArrayType(type_from_name(elem_tok.text), length)
+            return ArrayType(element, length)
         if self._at(T.TYPE):
             return type_from_name(self._advance().text)
         if self._at(T.IDENT):

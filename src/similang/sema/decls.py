@@ -10,7 +10,6 @@ from similang.sema.base import CheckerBase, known, mangle, show
 from similang.sema.flow import always_returns, is_zero_literal
 from similang.sema.names import similar_name
 from similang.types import (
-    ELEMENT_TYPES,
     MAX_GLOBAL_ARRAY,
     MAX_GLOBAL_FILL,
     MAX_LOCAL_ARRAY,
@@ -19,6 +18,7 @@ from similang.types import (
     ArrayType,
     EnumType,
     NamedType,
+    ParamType,
     PointerType,
     StructType,
     Ty,
@@ -70,6 +70,7 @@ class DeclMixin(CheckerBase):
                     params,
                     [p.span for p in item.params],
                     public=item.public,
+                    param_const=[not p.mutable for p in item.params],
                 )
                 item.sym = self.scopes.declare(symbol)
                 item.name = item.sym.name = mangle(item.module, item.name)
@@ -135,6 +136,9 @@ class DeclMixin(CheckerBase):
                 )
                 return Type.ERROR
             return Type.ERROR if inner is Type.ERROR else PointerType(inner, ty.mutable)
+        if isinstance(ty, ArrayType):
+            element = self._resolve(ty.element, span)
+            return Type.ERROR if element is Type.ERROR else ArrayType(element, ty.length)
         if not isinstance(ty, NamedType):
             return ty
         if ty.module is None and ty.name in self.type_args:
@@ -360,10 +364,15 @@ class DeclMixin(CheckerBase):
                 "void is only used as a function's return type"
             )
         elif isinstance(ty, ArrayType):
-            if ty.element not in ELEMENT_TYPES:
+            if not self._element_ok(ty.element):
+                nested = isinstance(ty.element, ArrayType)
                 self.error(
-                    "E0219", f"arrays of {ty.element} aren't supported; use an integer, float or bool type", span
-                ).primary(f"can't have an array of {ty.element}").help("array elements are integers, floats or bools")
+                    "E0219",
+                    "arrays of arrays aren't supported yet" if nested else f"arrays of {ty.element} aren't supported",
+                    span,
+                ).primary(f"can't have an array of {ty.element}").help(
+                    "array elements are numbers, bools, pointers, structs and enums"
+                )
             elif param and ty.length is not None:
                 self.error("E0219", f"array parameters are written [{ty.element}], without a length", span).primary(
                     "remove the length"
@@ -375,13 +384,25 @@ class DeclMixin(CheckerBase):
             elif ty.length is not None and ty.length < 1:
                 self.error("E0219", "an array needs at least one element", span).primary("length 0")
 
+    @staticmethod
+    def _element_ok(ty: Ty) -> bool:
+        """What an array can hold: numbers, bools, pointers, structs, enums (and, in generic code, a type parameter)."""
+        return (isinstance(ty, Type) and ty in STORABLE) or isinstance(
+            ty, PointerType | StructType | EnumType | ParamType
+        )
+
     def _array_init(
         self, init: A.Expr, declared: ArrayType, name: str, type_span: Span = NO_SPAN, *, is_global: bool
     ) -> None:
         """Check `let name: [T; N] = [a, b, c]` or `= [value; N]`."""
         elem, length = declared.element, declared.length
         init.ty = declared
-        sane = elem in ELEMENT_TYPES and length is not None and length >= 1
+        sane = self._element_ok(elem) and length is not None and length >= 1
+        if is_global and sane and not (isinstance(elem, Type) and elem in STORABLE):
+            self.error("E0219", f"a global array can only hold numbers and bools, not {elem}", init.span).primary(
+                "not a number or a bool"
+            ).help("declare this array inside a function")
+            sane = False
         if sane and length is not None:
             limit = MAX_GLOBAL_ARRAY if is_global else MAX_LOCAL_ARRAY
             if length > limit:
@@ -405,13 +426,13 @@ class DeclMixin(CheckerBase):
                     diag.secondary(type_span, f"declared with length {length}")
                 diag.help("make the declared length and the number of elements agree")
             for i, el in enumerate(init.elements):
-                self._expr(el)
+                self._expr_hint(el, elem if sane else None)
                 if is_global:
                     self._require_literal(el)
                 if sane:
                     init.elements[i] = self._coerce(el, elem, f"element {i + 1} of '{name}'")
         elif isinstance(init, A.ArrayRepeat):
-            self._expr(init.value)
+            self._expr_hint(init.value, elem if sane else None)
             if is_global:
                 self._require_literal(init.value)
             if sane and init.count != length:
@@ -437,12 +458,32 @@ class DeclMixin(CheckerBase):
                 )
             if sane:
                 init.value = self._coerce(init.value, elem, f"the fill value of '{name}'")
+        elif not is_global and self._whole_array(init, declared, name):
+            pass
         else:
             self._expr(init)
             shape = f"[a, b, c] or [value; {length}]" if length else "[a, b, c] or [value; N]"
             self.error("E0214", f"array '{name}' must be initialised with a literal: {shape}", init.span).primary(
                 "expected an array literal"
             ).help(f"write {shape}")
+
+    def _whole_array(self, init: A.Expr, declared: ArrayType, name: str) -> bool:
+        """`let b: [T; N] = copy a;` (or `move a`): a whole array taken from another variable of the same type."""
+        ty = self._expr(init)
+        if not (isinstance(ty, ArrayType) and ty.length is not None and self._is_place_value(init)):
+            return False
+        if ty != declared:
+            self.error("E0202", f"'{name}' is {declared}, but this array is {ty}", init.span).primary(
+                f"expected {declared}, found {ty}"
+            ).help("a copy has the same element type and the same length as the original")
+        init.ty = declared
+        return True
+
+    @staticmethod
+    def _is_place_value(e: A.Expr) -> bool:
+        while isinstance(e, A.Transfer):
+            e = e.operand
+        return isinstance(e, A.Name)
 
     def _require_literal(self, e: A.Expr) -> None:
         if not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit | A.TypeConst):

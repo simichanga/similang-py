@@ -70,7 +70,7 @@ The types are:
 | unsigned integers | `u8` `u16` `u32` `u64` `usize` |
 | floats | `f32` `f64` (IEEE 754) |
 | other | `bool`, `str` (string literals), `void` |
-| arrays | `[T; N]`, for any integer, float or bool `T` |
+| arrays | `[T; N]`, for numbers, bools, pointers, structs and enums |
 | structs | `struct Name { field: T, ... }`, declared at the top level |
 | enums | `enum Name { Variant(T, ...), Other }`, variants that can carry values |
 | pointers | `*const T` and `*mut T`, a raw address of a `T`, which can be `null` |
@@ -163,11 +163,26 @@ fn main() -> int {
 - The parentheses around `if` and `while` conditions are optional. The braces
   aren't.
 
-Arrays: `let a: [T; N] = [x, y, z]` or `[value; N]`, with `T` an integer, float or
-bool type. Parameters are written `[T]` and carry their length along. Any
-integer type can index an array. A
-local array holds at most 16,384 elements (bigger ones belong at the top
-level); there is no whole-array assignment and no returning arrays.
+Arrays: `let a: [T; N] = [x, y, z]` or `[value; N]`, where `T` is a number, a bool, a pointer, a
+struct or an enum (an array of arrays is not supported yet, and a global array holds only numbers
+and bools). Elements sit one after another in memory and every access is bounds-checked. Any integer
+type can index an array. A local array holds at most 16,384 elements (bigger ones belong at the top
+level), and a function can't return one.
+
+Passing an array to a function lends it: the function gets a pointer and the length, written `[T]`
+in the parameter list, and sees the caller's array, not a copy. A parameter that only reads is
+written `const`, and then it can't be written to, and the caller can hand it a constant array;
+a plain `[T]` parameter might write, so a constant array can't be passed to it (E0268):
+
+```
+fn sum(const a: [i32]) -> i32 { ... }      // reads only: fine for const and let arrays
+fn clear(a: [i32]) -> void { ... }         // may write: needs a changeable array
+```
+
+Duplicating a whole array is written, like everything else big: `let b: [i32; 4] = copy a;` copies
+the elements and leaves `a` alone, and `let b: [i32; 4] = move a;` hands the array over so that `a`
+can't be used until it is assigned again. Both arrays must have the same type and length. Reading
+a struct out of an array as a value says `copy a[i]` too.
 
 Structs are plain data, with no methods, no inheritance and no hidden state:
 
@@ -187,8 +202,8 @@ evaluated in the order written. Structs are values: assigning one, passing it to
 function and returning it all copy. Fields can be read and assigned (`p.x = 1`,
 `s.to.y += 2`) and can hold numbers, bools or other structs; a struct can't contain
 itself. A struct literal can't stand directly in an `if` or `while` condition, as in
-Rust, so wrap it in parentheses there. Value comparison, array fields, struct globals
-and structs inside arrays are not supported yet. Calling `value.name()` is an error
+Rust, so wrap it in parentheses there. Value comparison, array fields and struct globals
+are not supported yet. Calling `value.name()` is an error
 with a hint: call a function and pass the value.
 
 Enums are tagged unions: each variant can carry values, and `match` takes them out.
@@ -763,8 +778,9 @@ native executable runs about 40 times faster than CPython on this benchmark.
 - No references, no borrow checking and no inline assembly, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
 - Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
-  library. There are no modules, generics or `extern` declarations.
-- Arrays are fixed-size and one-dimensional.
+  library. Heap memory comes from `extern` malloc and free, and nothing is freed for you.
+- Arrays are fixed-size and one-dimensional, and there is no whole-array assignment other than
+  `copy` and `move` in a declaration.
 - Windows isn't tested or supported natively; use WSL.
 - No debug info, so a debugger only sees machine code.
 - The profile-guided optimiser does not yet make programs faster (see above).

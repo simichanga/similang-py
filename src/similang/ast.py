@@ -39,6 +39,7 @@ class Symbol:
     params: list[Ty] = field(default_factory=list)
     param_spans: list[Span] = field(default_factory=list)  # where each parameter is declared
     public: bool = False  # usable from other modules
+    param_const: list[bool] = field(default_factory=list)  # which parameters were written `const`
     generic: GenericInfo | None = None  # set for a generic function; the signature then mentions ParamTypes
     mutable: bool = True  # a variable declared with let can be assigned to; one declared with const can't
     const_span: Span = NO_SPAN  # where `const` was written, for the fix-it that turns it into `let`

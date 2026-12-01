@@ -1,0 +1,33 @@
+error[E0261]: can't change 'a': it was declared with const
+ --> array_views.simi:3:34
+  |
+3 | fn bad(const a: [i32]) -> void { a[0] = 1; }
+  |              -                   ^^^^ this assigns to a constant
+  |              |
+  |              'a' is declared const here
+  |
+  = help: remove `const` from the declaration if it needs to change
+
+error[E0268]: can't lend the constant 'a' to a parameter that may write to it
+ --> array_views.simi:4:44
+  |
+2 | fn write(a: [i32]) -> void { a[0] = 1; }
+  |          - this parameter can be written through
+3 | fn bad(const a: [i32]) -> void { a[0] = 1; }
+4 | fn pass_on(const a: [i32]) -> void { write(a); }
+  |                                            ^ this array is constant
+  |
+  = help: if the function only reads, declare the parameter `const`: `fn f(const a: [T])`
+
+error[E0268]: can't lend the constant 'fixed' to a parameter that may write to it
+ --> array_views.simi:8:11
+  |
+2 | fn write(a: [i32]) -> void { a[0] = 1; }
+  |          - this parameter can be written through
+...
+8 |     write(fixed);
+  |           ^^^^^ this array is constant
+  |
+  = help: if the function only reads, declare the parameter `const`: `fn f(const a: [T])`
+
+error: aborting due to 3 previous errors

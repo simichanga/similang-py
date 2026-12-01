@@ -87,7 +87,7 @@ def test_array_syntax_errors() -> None:
         (in_main("let a: [int; 3] = [true; 3];"), "the fill value of 'a' expects i32, found bool"),
         (in_main("let a: [int; 3] = [0; 4];"), "has length 3, but [value; 4] has 4"),
         (in_main("let a: [int; 3] = 5;"), "must be initialised with a literal"),
-        (in_main("let a: [int; 3] = [0; 3]; let b: [int; 3] = a;"), "'b' must be initialised with a literal"),
+        (in_main("let a: [int; 3] = [0; 3]; let b: [int; 3] = a;"), "an array is copied here, so say how"),
         (in_main("let a: [int] = [1];"), "an array variable needs a length"),
         (in_main('let a: [str; 2] = ["a", "b"];'), "arrays of str aren't supported"),
         (in_main("let a: [int; 0] = [0; 0];"), "an array needs at least one element"),

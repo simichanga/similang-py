@@ -379,6 +379,17 @@ A newly built value (a struct literal, a function's result) needs neither.""",
 used again once it is assigned a new value (`a = Point { ... };`). If you need it afterwards, use `copy`
 instead of `move`. The check follows the program in order: a move in only one branch of an `if` or one
 arm of a `match` still counts afterwards, and so does a move inside a loop for the next time round it.""",
+    "E0268": """A constant array was passed to a parameter that may write to it.
+
+    fn clear(a: [i32]) -> void { a[0] = 0; }
+    fn main() -> i32 {
+        const table: [i32; 2] = [1, 2];
+        clear(table);          // clear could change table
+        return 0;
+    }
+
+An array parameter is a view of the caller's array, so the function can write through it unless the
+parameter is `const`. A constant array can only be lent to a `const` parameter: `fn show(const a: [i32])`.""",
     "E0266": """Returning a pointer to a local variable.
 
     fn bad() -> *mut i32 {

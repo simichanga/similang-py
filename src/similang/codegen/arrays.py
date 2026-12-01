@@ -20,7 +20,7 @@ from similang.types import ArrayType, PointerType, StructType, Ty, Type
 class ArrayMixin(CodeGenBase):
     def _param_types(self, ty: Ty) -> list[ir.Type]:
         if isinstance(ty, ArrayType):
-            return [ir.PointerType(llvm_type(ty.element)), I32]  # base pointer, length
+            return [ir.PointerType(self._lltype(ty.element)), I32]  # base pointer, length
         return [self._lltype(ty)]
 
     def _global_array(self, let: A.Let) -> ArrayStorage:
@@ -35,19 +35,29 @@ class ArrayMixin(CodeGenBase):
         else:
             assert isinstance(init, A.ArrayRepeat)
             value = self._constant(init.value)
-            zero = value.constant == 0 and not (decl.element.is_float and math.copysign(1.0, value.constant) < 0)
+            zero = value.constant == 0 and not (
+                isinstance(decl.element, Type) and decl.element.is_float and math.copysign(1.0, value.constant) < 0
+            )
             gv.initializer = ir.Constant(arr_ty, None) if zero else ir.Constant(arr_ty, [value] * decl.length)
         zero_idx = ir.Constant(I32, 0)
         return ArrayStorage(gv.gep([zero_idx, zero_idx]), ir.Constant(I32, decl.length))
 
     def _local_array(self, stmt: A.Let, decl: ArrayType) -> ArrayStorage:
         assert self._allocas is not None and decl.length is not None
-        slot = self._allocas.alloca(ir.ArrayType(llvm_type(decl.element), decl.length), name=stmt.name)
+        slot = self._allocas.alloca(ir.ArrayType(self._lltype(decl.element), decl.length), name=stmt.name)
         zero = ir.Constant(I32, 0)
         base = self.b.gep(slot, [zero, zero], inbounds=True)
         length = ir.Constant(I32, decl.length)
         init = stmt.init
-        if isinstance(init, A.ArrayLit):
+        while isinstance(init, A.Transfer):
+            init = init.operand
+        if isinstance(init, A.Name):  # copy or move of a whole array: the elements are duplicated
+            assert init.sym is not None
+            source = self.values[init.sym]
+            assert isinstance(source, ArrayStorage)
+            whole = ir.PointerType(ir.ArrayType(self._lltype(decl.element), decl.length))
+            self.b.store(self.b.load(self.b.bitcast(source.base, whole)), self.b.bitcast(base, whole))
+        elif isinstance(init, A.ArrayLit):
             for i, el in enumerate(init.elements):
                 value = self._expr(el)
                 self.b.store(value, self.b.gep(base, [ir.Constant(I32, i)], inbounds=True))

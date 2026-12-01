@@ -108,7 +108,7 @@ def int_range(ty: Type) -> tuple[int, int]:
 class ArrayType:
     """[T; N] for a local or global array, [T] for a parameter of any length."""
 
-    element: Type
+    element: Ty
     length: int | None = None
 
     def __str__(self) -> str:
@@ -217,5 +217,5 @@ def implicitly_converts(src: Ty, dst: Ty) -> bool:
         # a writable pointer can stand in for a read-only one: that only gives up permission
         return src.pointee == dst.pointee and src.mutable and not dst.mutable
     return (
-        isinstance(src, ArrayType) and isinstance(dst, ArrayType) and src.element is dst.element and dst.length is None
+        isinstance(src, ArrayType) and isinstance(dst, ArrayType) and src.element == dst.element and dst.length is None
     )

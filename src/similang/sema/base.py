@@ -174,6 +174,9 @@ class CheckerBase:
     def _check_escapes(self, fn: A.Function) -> None:
         raise NotImplementedError
 
+    def _check_lent_arrays(self, e: A.Call, sym: A.Symbol, shown: str) -> None:
+        raise NotImplementedError
+
     def _is_aggregate(self, ty: Ty) -> bool:
         raise NotImplementedError
 

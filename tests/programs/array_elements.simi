@@ -1,0 +1,31 @@
+struct Point { x: i32, y: i32 }
+enum Shape { Dot, Box(Point) }
+
+fn total(ps: [Point]) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < len(ps) {
+        s += ps[i].x + ps[i].y;
+        i += 1;
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    let ps: [Point; 3] = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }, Point { x: 5, y: 6 }];
+    ps[1].x = 30;
+    let q: Point = copy ps[2];
+    ps[0] = move q;
+    println("{} {}", total(ps), ps[0].x);
+    let zero: [Point; 2] = [Point { x: 0, y: 0 }; 2];
+    let shapes: [Shape; 2] = [Shape::Dot, Shape::Box(Point { x: 7, y: 8 })];
+    let n: i32 = 5;
+    let ptrs: [*mut i32; 2] = [&n, &n];
+    *ptrs[1] = 9;
+    match shapes[1] {
+        Shape::Dot => { println("dot"); }
+        Shape::Box(p) => { println("{} {}", p.x, n); }
+    }
+    println("{}", total(zero));
+    return 0;
+}

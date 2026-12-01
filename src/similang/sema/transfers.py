@@ -21,7 +21,7 @@ from similang.constraints import NAMES
 from similang.diagnostics import Span
 from similang.profile import walk
 from similang.sema.base import CheckerBase
-from similang.types import EnumType, ParamType, StructType, Ty, Type
+from similang.types import ArrayType, EnumType, ParamType, StructType, Ty, Type
 
 # a struct or enum taken from a place and used as a value must say copy or move; False makes it a warning
 TRANSFER_ERRORS = True
@@ -32,6 +32,8 @@ class TransferMixin(CheckerBase):
         """Is a value of this type too big to copy without saying so?"""
         if isinstance(ty, StructType | EnumType):
             return True
+        if isinstance(ty, ArrayType):
+            return ty.length is not None  # a whole array; a view (no length) is a pointer and a length
         if isinstance(ty, ParamType):
             bounds = (self.generic_bounds or {}).get(ty.name, set())
             return not any(b in NAMES for b in bounds)  # a built-in constraint means it is a number or pointer
@@ -86,6 +88,8 @@ class TransferMixin(CheckerBase):
     def _check_transfers(self, fn: A.Function) -> None:
         for node in walk(fn.body):
             for value, context in self._value_uses(node):
+                if isinstance(value.ty, ArrayType) and context == "argument":
+                    continue  # an array handed to a function is lent, not copied
                 if self._is_place(value) and self._is_aggregate(value.ty):
                     self._missing_transfer(value, context)
 
@@ -106,11 +110,21 @@ class TransferMixin(CheckerBase):
             return [(f.value, "field") for f in node.fields]
         if isinstance(node, A.ArrayLit):
             return [(a, "element") for a in node.elements]
+        if isinstance(node, A.ArrayRepeat):
+            return [(node.value, "element")]
         return []
 
     def _missing_transfer(self, value: A.Expr, context: str) -> None:
         ty = value.ty
-        what = "a struct" if isinstance(ty, StructType) else "an enum" if isinstance(ty, EnumType) else f"a {ty}"
+        what = (
+            "a struct"
+            if isinstance(ty, StructType)
+            else "an enum"
+            if isinstance(ty, EnumType)
+            else "an array"
+            if isinstance(ty, ArrayType)
+            else f"a {ty}"
+        )
         where = value.span
         message = f"{what} is copied here, so say how: `copy` or `move`"
         diag = self.error("E0264", message, where) if TRANSFER_ERRORS else self.warn("W0006", message, where)

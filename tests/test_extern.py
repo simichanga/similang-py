@@ -173,7 +173,7 @@ def test_an_extern_function_links_into_a_native_executable(tmp_path: Path) -> No
         ('extern "C" fn f(x: i32) -> i32;\nfn main() -> i32 { return f(true); }', "expects i32"),
         ('extern "C" fn f(x: i32) -> i32;\nfn main() -> i32 { return f(); }', "takes 1 argument"),
         ("fn main() -> i32 { let n: usize = sizeof(void); return 0; }", "void has no size"),
-        ("fn main() -> i32 { let n: usize = sizeof([i32; 3]); return 0; }", "has no size"),
+        ("fn main() -> i32 { let n: usize = sizeof([i32]); return 0; }", "has no size"),
         ("fn main() -> i32 { let n: usize = sizeof(str); return 0; }", "str has no size"),
         ("fn main() -> i32 { let n: usize = sizeof(Missing); return 0; }", "unknown type 'Missing'"),
         ("fn main() -> i32 { let n: i32 = sizeof(i32); return 0; }", "expects i32, found usize"),

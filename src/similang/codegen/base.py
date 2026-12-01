@@ -43,6 +43,8 @@ class CodeGenBase:
         """The LLVM type of a value: llvm_type() for the scalars, and the declared layout for a struct."""
         if isinstance(ty, PointerType):
             return ir.PointerType(self._lltype(ty.pointee))
+        if isinstance(ty, ArrayType) and ty.length is not None:
+            return ir.ArrayType(self._lltype(ty.element), ty.length)
         if isinstance(ty, StructType | EnumType):
             if ty.name not in self._struct_types:
                 # named types, registered before their bodies are built, so a struct
