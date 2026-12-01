@@ -100,8 +100,8 @@ Each phase lands green in CI before the next one starts.
    the type, so a type can later refer to itself through a pointer. Still to come for
    structs: array fields, arrays of structs, struct globals and `==`.
 4. **Modules and interop.** `import "path" as name;` with qualified `name::item` access and
-   `pub` (done for functions and globals; qualified types, struct literals, enum variants and
-   patterns are next), `extern "C"` (done: scalars and
+   `pub` (done, for functions, globals, structs and enums; names are always qualified,
+   with no `use`; the standard library will ship as modules found in a std directory), `extern "C"` (done: scalars and
    pointers, with `sizeof`, enough to call malloc and free) and inline assembly. Extern signatures are limited to scalars and pointers
    until struct passing by value is lowered per platform ABI.
 5. **Generics.** Needed so containers can be written in similang. Functions and

@@ -223,7 +223,12 @@ class Parser:
         if self._at(T.TYPE):
             return type_from_name(self._advance().text)
         if self._at(T.IDENT):
-            return NamedType(self._advance().text)  # a struct or an enum; the checker says which
+            first = self._advance()
+            if first.text in self.aliases and self._at(T.COLONCOLON):
+                self._advance()
+                name = self._expect(T.IDENT, f"a type name from module '{first.text}'")
+                return NamedType(name.text, first.text)
+            return NamedType(first.text)  # a struct or an enum; the checker says which
         self._fail(f"expected a type, found {self.tok.describe()}", label="expected a type", help=TYPE_HELP)
 
     def _type_and_span(self) -> tuple[Ty, Span]:
@@ -444,6 +449,11 @@ class Parser:
         first = self._expect(T.IDENT, "a pattern such as Shape::Circle(r), or _")
         if first.text == "_":
             return A.Pattern(first.span, None, None, [])
+        start_span, module = first.span, None
+        if first.text in self.aliases and self._at(T.COLONCOLON):  # alias::Enum::Variant
+            module = first.text
+            self._advance()
+            first = self._expect(T.IDENT, f"an enum name from module '{module}'")
         if not self._at(T.COLONCOLON):
             self._fail(
                 f"expected a pattern like {first.text}::Variant, found just '{first.text}'",
@@ -465,13 +475,14 @@ class Parser:
                     break
             self._expect(T.RPAREN, "')' after the names")
         return A.Pattern(
-            first.span.to(self.prev.span),
+            start_span.to(self.prev.span),
             first.text,
             variant.text,
             bindings,
             parens,
             enum_span=first.span,
             variant_span=variant.span,
+            module=module,
         )
 
     def _simple(self) -> A.Assign | A.ExprStmt:
@@ -625,6 +636,27 @@ class Parser:
                 if self._accept(T.LPAREN):
                     call_args = self._arguments()
                     return A.Call(tok.span.to(self.prev.span), member.text, call_args, module=tok.text)
+                if self._accept(T.COLONCOLON):  # alias::Enum::Variant
+                    variant = self._expect(T.IDENT, "a variant name")
+                    payload: list[A.Expr] = []
+                    has_parens = self._accept(T.LPAREN) is not None
+                    if has_parens:
+                        payload = self._arguments()
+                    return A.VariantExpr(
+                        tok.span.to(self.prev.span),
+                        member.text,
+                        variant.text,
+                        payload,
+                        has_parens,
+                        enum_span=member.span,
+                        variant_span=variant.span,
+                        module=tok.text,
+                    )
+                if self._at(T.LBRACE) and not self.no_struct and self._starts_struct_literal():
+                    literal = self._struct_literal(member)
+                    literal.module = tok.text
+                    literal.span = tok.span.to(literal.span)
+                    return literal
                 return A.Name(tok.span.to(member.span), member.text, module=tok.text)
             case T.IDENT if self._at(T.COLONCOLON):
                 self._advance()

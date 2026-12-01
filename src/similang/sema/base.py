@@ -13,6 +13,11 @@ def known(span: Span, fallback: Span) -> Span:
     return span if span.line > 0 else fallback
 
 
+def show(key: str) -> str:
+    """A struct or enum key as it is written in source: geo.Point is geo::Point."""
+    return key.replace(".", "::")
+
+
 def mangle(module: str, name: str) -> str:
     """The program-wide name of a top-level item: plain for the root module, `module.name` for the others."""
     return name if module == "" else f"{module}.{name}"

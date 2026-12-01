@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import UNTIL_EOL
-from similang.sema.base import CheckerBase, known, place_root
+from similang.sema.base import CheckerBase, known, place_root, show
 from similang.sema.flow import always_returns
 from similang.sema.names import similar_name
-from similang.types import ArrayType, EnumType, Ty, Type
+from similang.types import ArrayType, EnumType, NamedType, Ty, Type
 
 
 class StmtMixin(CheckerBase):
@@ -115,24 +115,27 @@ class StmtMixin(CheckerBase):
         if decl is not None and not wildcard:
             missing = [v.name for v in decl.variants if v.name not in covered]
             if missing:
-                names = ", ".join(f"{decl.name}::{n}" for n in missing)
+                names = ", ".join(f"{show(decl.name)}::{n}" for n in missing)
                 diag = self.error("E0237", f"match doesn't cover {names}", stmt.span)
                 diag.primary("not every variant is handled").secondary(
-                    known(decl.name_span, decl.span), f"'{decl.name}' is declared here"
+                    known(decl.name_span, decl.span), f"'{show(decl.name)}' is declared here"
                 )
                 diag.help("add an arm for each, or a final arm `_ => { ... }` for the rest")
 
     def _pattern(self, pat: A.Pattern, decl: A.EnumDecl, covered: set[str], wildcard: bool) -> list[Ty]:
         """Check one variant pattern against the enum being matched; returns the payload types it binds."""
         assert pat.variant is not None
-        if self._type_key(pat.enum or "") != decl.name:
+        resolved = self._resolve(NamedType(pat.enum or "", pat.module), known(pat.enum_span, pat.span))
+        if resolved is Type.ERROR:
+            return []
+        if not isinstance(resolved, EnumType) or resolved.name != decl.name:
             self.error(
-                "E0234", f"pattern is for {pat.enum}, but the value being matched is a {decl.name}", pat.span
-            ).primary(f"expected {decl.name}::...")
+                "E0234", f"pattern is for {pat.enum}, but the value being matched is a {show(decl.name)}", pat.span
+            ).primary(f"expected {show(decl.name)}::...")
             return []
         variant = decl.variant(pat.variant)
         if variant is None:
-            diag = self.error("E0235", f"enum '{decl.name}' has no variant '{pat.variant}'", pat.variant_span)
+            diag = self.error("E0235", f"enum '{show(decl.name)}' has no variant '{pat.variant}'", pat.variant_span)
             diag.primary("no such variant")
             near = similar_name(pat.variant, [v.name for v in decl.variants])
             if near:
@@ -150,7 +153,10 @@ class StmtMixin(CheckerBase):
                 pat.span,
             ).primary("wrong number of names").secondary(
                 known(variant.name_span, variant.span), f"declared here{f' with ({types})' if want else ''}"
-            ).help(f"write {decl.name}::{variant.name}" + (f"({', '.join('_' for _ in range(want))})" if want else ""))
+            ).help(
+                f"write {show(decl.name)}::{variant.name}"
+                + (f"({', '.join('_' for _ in range(want))})" if want else "")
+            )
             return []
         return list(variant.payload)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Span
-from similang.sema.base import CheckerBase, known, mangle
+from similang.sema.base import CheckerBase, known, mangle, show
 from similang.sema.flow import always_returns, is_zero_literal
 from similang.sema.names import similar_name
 from similang.types import (
@@ -77,6 +77,30 @@ class DeclMixin(CheckerBase):
         del self.scopes.stack[1:]
         self.scopes.stack.append(self.module_scopes[module])
 
+    def _module_type_key(self, alias: str, name: str, span: Span) -> str | None:
+        """The key of the struct or enum `name` that the module imported as `alias` exports, or None after an error."""
+        imp = self.infos[self.module].imports.get(alias)
+        if imp is None:
+            return None
+        scope = self.type_scope.get(imp.target, {})
+        key = scope.get(name)
+        if key is None:
+            public = [n for n, k in scope.items() if (self.structs.get(k) or self.enums[k]).public]
+            diag = self.error("E0243", f"module '{alias}' has no type named '{name}'", span).primary("not found")
+            near = similar_name(name, public)
+            if near:
+                diag.suggest(span, near, f"did you mean '{alias}::{near}'?")
+            return None
+        decl = self.structs.get(key) or self.enums[key]
+        if not decl.public:
+            self.error("E0244", f"'{name}' is private to module '{alias}'", span).primary(
+                "not visible from here"
+            ).secondary(known(decl.name_span, decl.span), "declared here without `pub`").help(
+                f"write `pub` before the declaration to export it from {alias}"
+            )
+            return None
+        return key
+
     def _type_key(self, name: str) -> str | None:
         """The key of the struct or enum a name means in the module being checked, if it is one."""
         return self.type_scope[self.module].get(name)
@@ -93,6 +117,11 @@ class DeclMixin(CheckerBase):
             return Type.ERROR if inner is Type.ERROR else PointerType(inner)
         if not isinstance(ty, NamedType):
             return ty
+        if ty.module is not None:
+            key = self._module_type_key(ty.module, ty.name, span)
+            if key is None:
+                return Type.ERROR
+            return StructType(key) if key in self.structs else EnumType(key)
         key = self._type_key(ty.name)
         if key is not None:
             return StructType(key) if key in self.structs else EnumType(key)
@@ -114,7 +143,7 @@ class DeclMixin(CheckerBase):
             scope = self.type_scope[decl.module]
             if decl.name in scope:
                 earlier = self.structs.get(scope[decl.name]) or self.enums[scope[decl.name]]
-                self.error("E0229", f"type '{decl.name}' is already defined", span).primary(
+                self.error("E0229", f"type '{show(decl.name)}' is already defined", span).primary(
                     "defined a second time"
                 ).secondary(known(earlier.name_span, earlier.span), "first defined here")
                 continue
@@ -138,9 +167,9 @@ class DeclMixin(CheckerBase):
             seen_variants: dict[str, A.VariantDecl] = {}
             for v in enum.variants:
                 if v.name in seen_variants:
-                    self.error("E0229", f"enum '{enum.name}' already has a variant '{v.name}'", v.name_span).primary(
-                        "defined a second time"
-                    ).secondary(seen_variants[v.name].name_span, "first defined here")
+                    self.error(
+                        "E0229", f"enum '{show(enum.name)}' already has a variant '{v.name}'", v.name_span
+                    ).primary("defined a second time").secondary(seen_variants[v.name].name_span, "first defined here")
                 seen_variants.setdefault(v.name, v)
                 for i, ty in enumerate(v.payload):
                     span = v.payload_spans[i] if i < len(v.payload_spans) else v.span
@@ -154,16 +183,18 @@ class DeclMixin(CheckerBase):
                 f.ty = self._resolve(f.ty, known(f.type_span, f.span))
                 f.ty = self._check_member(f.ty, known(f.type_span, f.span), "a struct field")
                 if f.name in seen:
-                    self.error("E0229", f"struct '{decl.name}' already has a field '{f.name}'", f.name_span).primary(
-                        "defined a second time"
-                    ).secondary(seen[f.name].name_span, "first defined here")
+                    self.error(
+                        "E0229", f"struct '{show(decl.name)}' already has a field '{f.name}'", f.name_span
+                    ).primary("defined a second time").secondary(seen[f.name].name_span, "first defined here")
                 seen.setdefault(f.name, f)
         for decl in self._type_decls(program):
             known_decl = self.structs.get(decl.name) is decl or self.enums.get(decl.name) is decl
             if known_decl and self._contains(decl.name, decl.name, set()):
                 kind = "struct" if isinstance(decl, A.StructDecl) else "enum"
                 self.error(
-                    "E0230", f"{kind} '{decl.name}' contains itself, so it would have no finite size", decl.name_span
+                    "E0230",
+                    f"{kind} '{show(decl.name)}' contains itself, so it would have no finite size",
+                    decl.name_span,
                 ).primary(f"a {kind} can't hold itself").help(
                     f"a {kind} can refer to itself only through a pointer, which similang doesn't have yet"
                 )

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import UNTIL_EOL, Diagnostic, Span
-from similang.sema.base import CheckerBase, known
+from similang.sema.base import CheckerBase, known, show
 from similang.sema.format import check_printf
 from similang.sema.names import similar_name
 from similang.sema.printing import check_print
@@ -305,23 +305,28 @@ class ExprMixin(CheckerBase):
         decl = self.structs[obj.name]
         found = decl.field(e.name)
         if found is None:
-            diag = self.error("E0232", f"struct '{obj.name}' has no field '{e.name}'", e.name_span)
-            diag.primary("no such field").secondary(known(decl.name_span, decl.span), f"'{obj.name}' is declared here")
+            diag = self.error("E0232", f"struct '{show(obj.name)}' has no field '{e.name}'", e.name_span)
+            diag.primary("no such field").secondary(
+                known(decl.name_span, decl.span), f"'{show(obj.name)}' is declared here"
+            )
             near = similar_name(e.name, [f.name for f in decl.fields])
             if near:
                 diag.suggest(e.name_span, near, f"a field with a similar name exists: '{near}'")
             else:
-                diag.help(f"the fields of {obj.name} are {', '.join(f.name for f in decl.fields) or '(none)'}")
+                diag.help(f"the fields of {show(obj.name)} are {', '.join(f.name for f in decl.fields) or '(none)'}")
             return Type.ERROR
         return found.ty
 
     def _struct_lit(self, e: A.StructLit) -> Ty:
-        key = self._type_key(e.name)
-        decl = self.structs.get(key) if key is not None else None
         for init in e.fields:
             self._expr(init.value)
+        resolved = self._resolve(NamedType(e.name, e.module), known(e.name_span, e.span))
+        decl = self.structs.get(resolved.name) if isinstance(resolved, StructType) else None
         if decl is None:
-            self._resolve(NamedType(e.name), e.name_span)
+            if isinstance(resolved, EnumType):
+                self.error("E0227", f"'{resolved}' is an enum, not a struct", known(e.name_span, e.span)).primary(
+                    "enums are built with Enum::Variant"
+                )
             return Type.ERROR
         e.decl = decl
         given: dict[str, A.FieldInit] = {}
@@ -334,9 +339,9 @@ class ExprMixin(CheckerBase):
                 continue
             given[init.name] = init
             if field is None:
-                diag = self.error("E0231", f"struct '{decl.name}' has no field '{init.name}'", init.name_span)
+                diag = self.error("E0231", f"struct '{show(decl.name)}' has no field '{init.name}'", init.name_span)
                 diag.primary("no such field").secondary(
-                    known(decl.name_span, decl.span), f"'{decl.name}' is declared here"
+                    known(decl.name_span, decl.span), f"'{show(decl.name)}' is declared here"
                 )
                 near = similar_name(init.name, [f.name for f in decl.fields])
                 if near:
@@ -347,9 +352,9 @@ class ExprMixin(CheckerBase):
         missing = [f.name for f in decl.fields if f.name not in given]
         if missing:
             names = ", ".join(f"'{n}'" for n in missing)
-            self.error("E0231", f"missing field(s) {names} in the {decl.name} literal", e.span).primary(
+            self.error("E0231", f"missing field(s) {names} in the {show(decl.name)} literal", e.span).primary(
                 f"needs {names}"
-            ).secondary(known(decl.name_span, decl.span), f"'{decl.name}' is declared here").help(
+            ).secondary(known(decl.name_span, decl.span), f"'{show(decl.name)}' is declared here").help(
                 "every field must be given a value: " + ", ".join(f"{n}: ..." for n in missing)
             )
         return StructType(decl.name)
@@ -357,29 +362,32 @@ class ExprMixin(CheckerBase):
     def _variant(self, e: A.VariantExpr) -> Ty:
         for arg in e.args:
             self._expr(arg)
-        key = self._type_key(e.enum)
-        decl = self.enums.get(key) if key is not None else None
+        resolved = self._resolve(NamedType(e.enum, e.module), known(e.enum_span, e.span))
+        decl = self.enums.get(resolved.name) if isinstance(resolved, EnumType) else None
         if decl is None:
-            self._resolve(NamedType(e.enum), e.enum_span)
+            if isinstance(resolved, StructType):
+                self.error("E0227", f"'{resolved}' is a struct, not an enum", known(e.enum_span, e.span)).primary(
+                    "structs are built with Name { field: value }"
+                )
             return Type.ERROR
         e.decl = decl
         variant = decl.variant(e.variant)
         if variant is None:
-            diag = self.error("E0235", f"enum '{decl.name}' has no variant '{e.variant}'", e.variant_span)
+            diag = self.error("E0235", f"enum '{show(decl.name)}' has no variant '{e.variant}'", e.variant_span)
             diag.primary("no such variant").secondary(
-                known(decl.name_span, decl.span), f"'{decl.name}' is declared here"
+                known(decl.name_span, decl.span), f"'{show(decl.name)}' is declared here"
             )
             near = similar_name(e.variant, [v.name for v in decl.variants])
             if near:
                 diag.suggest(e.variant_span, near, f"a variant with a similar name exists: '{near}'")
             else:
-                diag.help(f"the variants of {decl.name} are {', '.join(v.name for v in decl.variants)}")
+                diag.help(f"the variants of {show(decl.name)} are {', '.join(v.name for v in decl.variants)}")
             return Type.ERROR
         want = len(variant.payload)
         if want == 0 and e.parens:
             self.error(
                 "E0236", f"variant '{variant.name}' has no value, so it is written without parentheses", e.span
-            ).primary("remove the parentheses").help(f"write {decl.name}::{variant.name}")
+            ).primary("remove the parentheses").help(f"write {show(decl.name)}::{variant.name}")
         elif want > 0 and not e.parens:
             types = ", ".join(str(t) for t in variant.payload)
             self.error("E0236", f"variant '{variant.name}' needs {want} value(s): ({types})", e.span).primary(

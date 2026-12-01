@@ -161,6 +161,7 @@ class StructLit(Expr):
     fields: list[FieldInit]
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     decl: StructDecl | None = field(default=None, kw_only=True)
+    module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::Name { ... }`
 
 
 @dataclass(eq=False)
@@ -174,6 +175,7 @@ class VariantExpr(Expr):
     enum_span: Span = field(default=NO_SPAN, kw_only=True)
     variant_span: Span = field(default=NO_SPAN, kw_only=True)
     decl: EnumDecl | None = field(default=None, kw_only=True)
+    module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::Enum::Variant`
 
 
 @dataclass(eq=False)
@@ -247,6 +249,7 @@ class Pattern:
     parens: bool = False
     enum_span: Span = field(default=NO_SPAN, kw_only=True)
     variant_span: Span = field(default=NO_SPAN, kw_only=True)
+    module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::Enum::Variant`
 
     @property
     def is_wildcard(self) -> bool:

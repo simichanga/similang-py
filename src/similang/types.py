@@ -148,12 +148,16 @@ class EnumType:
 
 @dataclass(frozen=True)
 class NamedType:
-    """A type written as a bare name, before the checker knows whether it is a struct or an enum."""
+    """A type written as a name, before the checker knows whether it is a struct or an enum.
+
+    `module` is the import alias in `alias::Name`; None for a name from the file itself.
+    """
 
     name: str
+    module: str | None = None
 
     def __str__(self) -> str:
-        return self.name
+        return self.name if self.module is None else f"{self.module}::{self.name}"
 
     is_numeric = False
     is_literal = False
