@@ -187,6 +187,14 @@ class Deref(Expr):
     op_span: Span = field(default=NO_SPAN, kw_only=True)
 
 
+@dataclass(eq=False)
+class SizeOf(Expr):
+    """sizeof(T): the size in bytes of a T, as a usize."""
+
+    target: Ty
+    type_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
 Place = Name | Index | FieldAccess | Deref  # what can be assigned to
 
 
@@ -396,7 +404,21 @@ class EnumDecl:
         raise KeyError(variant)
 
 
-Item = Function | Let | StructDecl | EnumDecl
+@dataclass(eq=False)
+class ExternFn:
+    """extern "C" fn name(params) -> T;  a function the linker finds elsewhere, such as in libc."""
+
+    name: str
+    params: list[Param]
+    ret: Ty
+    span: Span
+    abi: str = "C"
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    ret_span: Span = field(default=NO_SPAN, kw_only=True)
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+Item = Function | Let | StructDecl | EnumDecl | ExternFn
 
 
 @dataclass(eq=False)
@@ -419,3 +441,7 @@ class Program:
     @property
     def enums(self) -> list[EnumDecl]:
         return [i for i in self.items if isinstance(i, EnumDecl)]
+
+    @property
+    def externs(self) -> list[ExternFn]:
+        return [i for i in self.items if isinstance(i, ExternFn)]

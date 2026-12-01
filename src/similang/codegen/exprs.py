@@ -112,6 +112,8 @@ class ExprMixin(CodeGenBase):
                 return self._variant_value(e)
             case A.NullLit():
                 return ir.Constant(self._lltype(e.ty), None)
+            case A.SizeOf():
+                return self._sizeof(e)
             case A.AddrOf():
                 assert isinstance(e.operand, A.Name | A.Index | A.FieldAccess | A.Deref)
                 return self._place_ptr(e.operand)
@@ -392,6 +394,12 @@ class ExprMixin(CodeGenBase):
                 b.position_at_end(ok_bb)
                 return b.load(b.gep(b.load(self._argv), [index]))
         raise AssertionError(f"unhandled builtin {e.callee}")
+
+    def _sizeof(self, e: A.SizeOf) -> ir.Value:
+        """The size of a type, the way C's sizeof is usually computed: the address of element 1 of a null array."""
+        llty = self._lltype(e.target)
+        one_past = ir.Constant(ir.PointerType(llty), None).gep([ir.Constant(I32, 1)])
+        return one_past.ptrtoint(I64)
 
     def _pointer_cast(self, v: ir.Value, src: Ty, dst: Ty) -> ir.Value:
         """Pointer to pointer is a reinterpretation; to and from a 64-bit integer is the address itself."""

@@ -81,6 +81,8 @@ class T(Enum):
     STRUCT = auto()
     ENUM = auto()
     NULL = auto()
+    EXTERN = auto()
+    SIZEOF = auto()
     MATCH = auto()
 
     TYPE = auto()
@@ -106,6 +108,8 @@ KEYWORDS: dict[str, T] = {
     "struct": T.STRUCT,
     "enum": T.ENUM,
     "null": T.NULL,
+    "extern": T.EXTERN,
+    "sizeof": T.SIZEOF,
     "match": T.MATCH,
 }
 

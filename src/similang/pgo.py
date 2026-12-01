@@ -123,7 +123,12 @@ def call_graph(program: A.Program) -> dict[str, set[str]]:
     graph: dict[str, set[str]] = {fn.name: set() for fn in program.functions}
     for fn in program.functions:
         for node in walk(fn.body):
-            if isinstance(node, A.Call) and node.sym is not None and node.sym.kind is A.SymbolKind.FUNCTION:
+            if (
+                isinstance(node, A.Call)
+                and node.sym is not None
+                and node.sym.kind is A.SymbolKind.FUNCTION
+                and node.callee in graph  # an extern function has no body to analyse
+            ):
                 graph[fn.name].add(node.callee)
     return graph
 
@@ -215,6 +220,7 @@ def decide(program: A.Program, applied: AppliedProfile | None, objective: Object
                 count >= threshold
                 and callee not in recursive
                 and callee not in d.cold
+                and callee in sizes
                 and sizes[callee] <= MAX_INLINE_SIZE[objective.value]
             ):
                 d.inline_calls.add(call)

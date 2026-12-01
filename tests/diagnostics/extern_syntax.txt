@@ -1,0 +1,9 @@
+error[E0108]: unknown calling convention 'Rust'
+ --> extern_syntax.simi:1:8
+  |
+1 | extern "Rust" fn nope() -> i32;
+  |        ^^^^^^ only "C" is supported
+  |
+  = help: write extern "C" fn name(...) -> T;
+
+error: aborting due to 1 previous error

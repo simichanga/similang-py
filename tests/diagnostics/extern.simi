@@ -1,0 +1,15 @@
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+extern "C" fn takes_bool(flag: bool) -> i32;
+extern "C" fn takes_struct(p: Point) -> i32;
+extern "C" fn small(x: u8) -> i16;
+extern "C" fn printf(format: *u8) -> i32;
+
+fn main() -> i32 {
+    let a: usize = sizeof(void);
+    let b: usize = sizeof(Pointt);
+    return 0;
+}

@@ -1,0 +1,59 @@
+error[E0241]: bool can't be a parameter of an extern function
+ --> extern.simi:6:32
+  |
+6 | extern "C" fn takes_bool(flag: bool) -> i32;
+  |                                ^^^^ not allowed across the C boundary
+  |
+  = help: extern functions take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; pass anything else by pointer, and widen small integers to i32
+
+error[E0241]: Point can't be a parameter of an extern function
+ --> extern.simi:7:31
+  |
+7 | extern "C" fn takes_struct(p: Point) -> i32;
+  |                               ^^^^^ not allowed across the C boundary
+  |
+  = help: extern functions take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; pass anything else by pointer, and widen small integers to i32
+
+error[E0241]: u8 can't be a parameter of an extern function
+ --> extern.simi:8:24
+  |
+8 | extern "C" fn small(x: u8) -> i16;
+  |                        ^^ not allowed across the C boundary
+  |
+  = help: extern functions take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; pass anything else by pointer, and widen small integers to i32
+
+error[E0241]: i16 can't be the return type of an extern function
+ --> extern.simi:8:31
+  |
+8 | extern "C" fn small(x: u8) -> i16;
+  |                               ^^^ not allowed across the C boundary
+  |
+  = help: extern functions take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; pass anything else by pointer, and widen small integers to i32
+
+error[E0209]: 'printf' is a builtin and can't be redefined
+ --> extern.simi:9:15
+  |
+9 | extern "C" fn printf(format: *u8) -> i32;
+  |               ^^^^^^ redefines a builtin
+  |
+  = help: pick another name, for example 'printf_'
+
+error[E0242]: void has no size to ask for
+  --> extern.simi:12:27
+   |
+12 |     let a: usize = sizeof(void);
+   |                           ^^^^ not a sized type
+   |
+   = help: sizeof works on numbers, bools, pointers, structs and enums
+
+error[E0227]: unknown type 'Pointt'
+  --> extern.simi:13:27
+   |
+13 |     let b: usize = sizeof(Pointt);
+   |                           ^^^^^^ not a type
+help: a type with a similar name exists: 'Point'
+   |
+13 |     let b: usize = sizeof(Point);
+   |                           ~~~~~
+
+error: aborting due to 7 previous errors

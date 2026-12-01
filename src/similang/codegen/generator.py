@@ -38,6 +38,11 @@ class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, Runtim
                     let.name, self._lltype(let.declared), self._constant(let.init)
                 )
 
+        for ext in program.externs:
+            assert ext.sym is not None
+            fnty = ir.FunctionType(self._lltype(ext.ret), [self._lltype(p.ty) for p in ext.params])
+            self.functions[ext.sym] = ir.Function(self.module, fnty, name=ext.name)  # external linkage
+
         for fn in program.functions:
             assert fn.sym is not None
             fnty = ir.FunctionType(self._lltype(fn.ret), [t for p in fn.params for t in self._param_types(p.ty)])

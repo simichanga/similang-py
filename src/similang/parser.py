@@ -147,7 +147,7 @@ class Parser:
     def _sync_item(self) -> None:
         depth = 0
         while not self._at(T.EOF):
-            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM):
+            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM, T.EXTERN):
                 return
             if self._at(T.LBRACE):
                 depth += 1
@@ -170,9 +170,11 @@ class Parser:
                     items.append(self._struct())
                 elif self._at(T.ENUM):
                     items.append(self._enum())
+                elif self._at(T.EXTERN):
+                    items.append(self._extern())
                 else:
                     self._fail(
-                        f"expected 'fn', 'struct', 'enum' or 'let' at top level, found {self.tok.describe()}",
+                        f"expected 'fn', 'struct', 'enum', 'extern' or 'let' at top level, found {self.tok.describe()}",
                         code="E0101",
                         label="expected a function, type or global",
                         help=(
@@ -237,6 +239,32 @@ class Parser:
                 break
         end = self._expect(T.RBRACE, "'}' at the end of the struct")
         return A.StructDecl(name.text, fields, start.span.to(end.span), name_span=name.span)
+
+    def _extern(self) -> A.ExternFn:
+        """extern "C" fn name(a: T, b: U) -> R;"""
+        start = self._expect(T.EXTERN, "'extern'")
+        abi = self._expect(T.STRING, 'the calling convention, "C"')
+        if abi.value != "C":  # reported, but the declaration is still read so nothing cascades
+            self.diags.error(f"unknown calling convention {abi.value!r}", abi.span, "E0108").primary(
+                'only "C" is supported'
+            ).help('write extern "C" fn name(...) -> T;')
+        self._expect(T.FN, "'fn' after extern \"C\"")
+        name = self._expect(T.IDENT, "the function's name")
+        self._expect(T.LPAREN, "'('")
+        params: list[A.Param] = []
+        if not self._at(T.RPAREN):
+            while True:
+                pname = self._expect(T.IDENT, "parameter name")
+                self._expect(T.COLON, "':' after parameter name")
+                ty, ty_span = self._type_and_span()
+                params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span))
+                if not self._accept(T.COMMA):
+                    break
+        self._expect(T.RPAREN, "')'")
+        self._expect(T.ARROW, "'->' and a return type")
+        ret, ret_span = self._type_and_span()
+        end = self._expect(T.SEMICOLON, "';' after the declaration (an extern function has no body)")
+        return A.ExternFn(name.text, params, ret, start.span.to(end.span), name_span=name.span, ret_span=ret_span)
 
     def _enum(self) -> A.EnumDecl:
         start = self._expect(T.ENUM, "'enum'")
@@ -531,6 +559,11 @@ class Parser:
                 return A.StrLit(tok.span, tok.value)
             case T.NULL:
                 return A.NullLit(tok.span)
+            case T.SIZEOF:
+                self._expect(T.LPAREN, "'(' after sizeof")
+                ty, ty_span = self._type_and_span()
+                close = self._expect(T.RPAREN, "')'")
+                return A.SizeOf(tok.span.to(close.span), ty, type_span=ty_span)
             case T.TRUE | T.FALSE:
                 return A.BoolLit(tok.span, tok.kind is T.TRUE)
             case T.IDENT if self._at(T.COLONCOLON):

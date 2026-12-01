@@ -36,6 +36,9 @@ class DeclMixin(CheckerBase):
         for item in program.items:
             if isinstance(item, A.StructDecl | A.EnumDecl):
                 continue
+            if isinstance(item, A.ExternFn):
+                self._extern(item)
+                continue
             if isinstance(item, A.Let):
                 self._global(item)
             else:
@@ -156,6 +159,31 @@ class DeclMixin(CheckerBase):
             if isinstance(ty, StructType | EnumType) and (ty.name == root or self._contains(root, ty.name, visiting)):
                 return True
         return False
+
+    # what a C function can be given or return: the types with one agreed layout on every ABI
+    C_SCALARS = (Type.I32, Type.U32, Type.I64, Type.U64, Type.ISIZE, Type.USIZE, Type.F32, Type.F64)
+
+    def _extern(self, item: A.ExternFn) -> None:
+        span = known(item.name_span, item.span)
+        for p in item.params:
+            p.ty = self._resolve(p.ty, known(p.type_span, p.span))
+            self._check_c_type(p.ty, known(p.type_span, p.span), "a parameter")
+        item.ret = self._resolve(item.ret, known(item.ret_span, item.span))
+        if item.ret is not Type.VOID:
+            self._check_c_type(item.ret, known(item.ret_span, item.span), "the return type")
+        params: list[Ty] = [p.ty for p in item.params]
+        symbol = A.Symbol(item.name, A.SymbolKind.FUNCTION, item.ret, span, params, [p.span for p in item.params])
+        item.sym = self.scopes.declare(symbol)
+
+    def _check_c_type(self, ty: Ty, span: Span, what: str) -> None:
+        if ty is Type.ERROR or isinstance(ty, PointerType) or ty in self.C_SCALARS:
+            return
+        self.error("E0241", f"{ty} can't be {what} of an extern function", span).primary(
+            "not allowed across the C boundary"
+        ).help(
+            "extern functions take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; "
+            "pass anything else by pointer, and widen small integers to i32"
+        )
 
     def _check_main(self, program: A.Program) -> None:
         main = next((f for f in program.functions if f.name == "main"), None)

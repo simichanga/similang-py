@@ -247,7 +247,35 @@ Every dereference checks for null and stops with the line number instead of cras
 That is the first of the named safety checks, on by default; `--disable-check null`
 leaves it out of the generated code entirely, for a program that has earned that.
 
-Nothing here is undefined behaviour in safe code:
+C functions are declared with `extern "C"` and called like any other. With them, and
+`sizeof(T)` for the size of a type, the heap is available:
+
+```
+extern "C" fn malloc(size: usize) -> *u8;
+extern "C" fn free(p: *u8) -> void;
+
+struct Node { value: i32, next: *Node }
+
+fn push(head: *Node, v: i32) -> *Node {
+    let n: *Node = malloc(sizeof(Node)) as *Node;
+    n.value = v;
+    n.next = head;
+    return n;
+}
+```
+
+An extern declaration has no body, and its parameters and return type are limited to what
+has one layout on every ABI: `i32 u32 i64 u64 isize usize f32 f64`, pointers, and `void` as
+a return type. Small integers, bools, structs and enums are passed by pointer or widened
+(E0241). A string literal goes to a `*u8` parameter with `as *u8`. The declared function is
+found by the JIT in the running process and by the linker for an executable, so anything in
+libc works. There is no inline assembly yet. A `sizeof` follows the platform's alignment,
+so `sizeof(struct { i8, i64 })` is 16.
+
+Memory from `malloc` is yours to free, once; a pointer used after `free`, or freed twice,
+is as undefined as in C, and the checks that would catch it are not built.
+
+Without raw pointers and extern calls, nothing here is undefined behaviour:
 
 - Integer arithmetic wraps. `x / 0` and `x % 0` stop the program with
   `runtime error: division by zero on line N`. `INT_MIN / -1` wraps.
@@ -523,7 +551,7 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- No references or heap allocation yet, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
+- No references, no borrow checking and no inline assembly, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
 - Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.

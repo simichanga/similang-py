@@ -71,6 +71,14 @@ A pattern names an enum variant and gives a name to each value inside it, or is 
         Shape::Empty => { ... }
         _ => { ... }
     }""",
+    "E0108": """An extern declaration that isn't well formed.
+
+An extern function is declared with its calling convention, its parameters and its return
+type, and no body:
+
+    extern "C" fn malloc(size: usize) -> *u8;
+
+Only the "C" calling convention exists.""",
     "E0200": """A variable name isn't defined here.
 
 Declare it before use with `let name: type = value;`, or check the spelling. The
@@ -221,6 +229,16 @@ dereferenced. To get a pointer to a variable use `&variable`.""",
     let p: *i32 = null;
     if p == null { ... }
     let q: *u8 = null as *u8;""",
+    "E0241": """A type that can't cross into C.
+
+An extern function can take and return i32, u32, i64, u64, isize, usize, f32, f64 and pointers
+(plus void as a return type). Those have the same layout on every platform; small integers,
+bools, structs and enums are passed differently by different ABIs. Pass a struct by pointer, and
+use i32 for small integers.""",
+    "E0242": """sizeof of something with no size.
+
+`sizeof(T)` gives the size in bytes of a number, bool, pointer, struct or enum, as a usize. Arrays,
+strings and void have no single size to ask for.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

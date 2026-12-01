@@ -203,6 +203,17 @@ class ExprMixin(CheckerBase):
             e = e.obj
         return isinstance(e, A.Name | A.Index | A.Deref)
 
+    def _sizeof(self, e: A.SizeOf) -> Ty:
+        e.target = self._resolve(e.target, known(e.type_span, e.span))
+        if e.target is Type.ERROR:
+            return Type.ERROR
+        if e.target is Type.VOID or isinstance(e.target, ArrayType) or e.target is Type.STR:
+            self.error("E0242", f"{e.target} has no size to ask for", known(e.type_span, e.span)).primary(
+                "not a sized type"
+            ).help("sizeof works on numbers, bools, pointers, structs and enums")
+            return Type.ERROR
+        return Type.USIZE
+
     def _addr_of(self, e: A.AddrOf) -> Ty:
         operand = e.operand
         if isinstance(operand, A.Name):
@@ -436,6 +447,8 @@ class ExprMixin(CheckerBase):
                 return self._variant(e)
             case A.NullLit():
                 return Type.NULL_LIT
+            case A.SizeOf():
+                return self._sizeof(e)
             case A.AddrOf():
                 return self._addr_of(e)
             case A.Deref():
