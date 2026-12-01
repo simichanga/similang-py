@@ -145,7 +145,7 @@ Each phase lands green in CI before the next one starts.
    until struct passing by value is lowered per platform ABI.
 5. **Generics.** (Slices 1 to 3 done; user-defined constraints are `constraint` blocks of signatures
    with `impl C for Type` blocks, called as `C::f(x)` and dispatched statically; operators come from Eq, Ordered,
-   Add, Sub, Mul, Div and Neg, which a struct or enum meets with an impl (shipped). Slices 1 and 2: generic functions, structs and enums with the built-in
+   Add, Sub, Mul, Div, Rem, Neg and the bitwise constraints, which a struct or enum meets with an impl (shipped). Slices 1 and 2: generic functions, structs and enums with the built-in
    constraints Eq, Printable, Add, Sub, Mul, Div, Neg, Ordered, Numeric, Integer, Signed and Float, checked once against them and
    instantiated per set of types by re-checking a pristine copy of the tree; type arguments
    inferred from arguments, fields and the wanted type, or written with `::<...>`. Next:

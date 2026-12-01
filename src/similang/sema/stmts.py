@@ -239,7 +239,12 @@ class StmtMixin(CheckerBase):
         if isinstance(target, ParamType):
             self._generic_assign(stmt, target, value_ty)
             return
-        if isinstance(target, StructType | EnumType) and stmt.op in COMPOUND and value_ty == target:
+        amount = isinstance(value_ty, Type) and (value_ty.is_integer or value_ty is Type.INT_LIT)
+        if (
+            isinstance(target, StructType | EnumType)
+            and stmt.op in COMPOUND
+            and (value_ty == target or (stmt.op in ("<<=", ">>=") and amount))
+        ):
             self._operator_assign(stmt, target)  # p += q, with an impl of Add
             return
         if stmt.op in ("&=", "|=", "^=", "<<=", ">>="):

@@ -448,14 +448,17 @@ The constraints say what the function may do with a `T`, and which types may be 
 | `Printable` | `{}` | integers, floats and bools |
 | `Add` `Sub` `Mul` `Div` | `+` `-` `*` `/` | numbers, and a struct or enum with an impl |
 | `Neg` | unary `-` | signed integers, floats, and a struct or enum with an impl |
+| `Rem` | `%` | numbers, and a struct or enum with an impl |
+| `BitAnd` `BitOr` `BitXor` `Shl` `Shr` `Not` | `&` `\|` `^` `<<` `>>` unary `~` | integers, and a struct or enum with an impl |
 | `Ordered` | `< <= > >=`, `min`, `max` | numbers, and a struct or enum with an impl |
-| `Numeric` | `%`, `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX` | integers and floats |
-| `Integer` | `& \| ^ ~ << >>`, `T::BITS`, `{:x}` | integer types |
+| `Numeric` | `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX` | integers and floats |
+| `Integer` | `T::BITS`, `{:x}` | integer types |
 | `Signed` | unary `-` | signed integers and floats |
 | `Float` | `{:e}`, `{:.2}`, `T::EPSILON`, `T::INFINITY`, ... | `f32`, `f64` |
 
 Each one includes the ones it builds on (`Ordered` includes `Eq`; `Numeric` includes `Ordered`,
-`Printable`, `Add`, `Sub`, `Mul` and `Div`; `Integer` and `Signed` include `Numeric`, and `Signed` also
+`Printable`, `Add`, `Sub`, `Mul`, `Div` and `Rem`; `Integer` includes `Numeric`, `BitAnd`, `BitOr`,
+`BitXor`, `Shl`, `Shr` and `Not`; `Signed` includes `Numeric`, and also
 `Neg`; `Float` includes `Signed`), and they combine
 with `+`: `T: Integer + Signed`. A parameter with no constraint can be copied, passed on, pointed to
 and sized (`sizeof(T)`), and can be a struct, an enum or a pointer. Only the constraints that numbers alone
@@ -540,16 +543,19 @@ since that is what chooses the impl.
 
 ### Operators on your own types
 
-`Eq`, `Ordered`, `Add`, `Sub`, `Mul`, `Div` and `Neg` are constraints a struct or enum can meet with an
-impl, and the numbers meet them already, so one `fn sum<T: Add>(a: T, b: T) -> T` works for `i32` and for
+`Eq`, `Ordered`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr` and `Not` are
+constraints a struct or enum can meet with an impl, and the numbers meet them already, so one `fn sum<T: Add>(a: T, b: T) -> T` works for `i32` and for
 your type alike. Each asks for one function over `*const Self`:
 
 | constraint | function | gives |
 | --- | --- | --- |
 | `Eq` | `eq(a, b) -> bool` | `==` `!=` |
 | `Ordered` | `lt(a, b) -> bool` | `<` `<=` `>` `>=` (all four come from `lt`; it needs `Eq` too) |
-| `Add` `Sub` `Mul` `Div` | `add(a, b) -> Self`, and so on | `+` `-` `*` `/`, and `+=` `-=` `*=` `/=` |
+| `Add` `Sub` `Mul` `Div` `Rem` | `add(a, b) -> Self`, and so on | `+` `-` `*` `/` `%`, and `+=` `-=` `*=` `/=` `%=` |
 | `Neg` | `neg(a) -> Self` | unary `-` |
+| `BitAnd` `BitOr` `BitXor` | `bitand(a, b) -> Self`, `bitor`, `bitxor` | `&` `\|` `^`, and `&=` `\|=` `^=` |
+| `Shl` `Shr` | `shl(a, amount: u32) -> Self`, `shr` | `<<` `>>`, and `<<=` `>>=`; the amount can be any integer |
+| `Not` | `bitnot(a) -> Self` | unary `~` |
 
 ```
 impl Add for Vec2 { fn add(a: *const Vec2, b: *const Vec2) -> Vec2 { return Vec2 { x: a.x + b.x, y: a.y + b.y }; } }

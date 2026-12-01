@@ -37,6 +37,12 @@ OPERATORS: dict[str, tuple[str, str, bool, bool]] = {
     "-": ("Sub", "sub", False, False),
     "*": ("Mul", "mul", False, False),
     "/": ("Div", "div", False, False),
+    "%": ("Rem", "rem", False, False),
+    "&": ("BitAnd", "bitand", False, False),
+    "|": ("BitOr", "bitor", False, False),
+    "^": ("BitXor", "bitxor", False, False),
+    "<<": ("Shl", "shl", False, False),
+    ">>": ("Shr", "shr", False, False),
     "==": ("Eq", "eq", False, False),
     "!=": ("Eq", "eq", False, True),
     "<": ("Ordered", "lt", False, False),
@@ -44,7 +50,19 @@ OPERATORS: dict[str, tuple[str, str, bool, bool]] = {
     "<=": ("Ordered", "lt", True, True),
     ">=": ("Ordered", "lt", False, True),
 }
-COMPOUND = {"+=": "+", "-=": "-", "*=": "*", "/=": "/"}
+COMPOUND = {
+    "+=": "+",
+    "-=": "-",
+    "*=": "*",
+    "/=": "/",
+    "%=": "%",
+    "&=": "&",
+    "|=": "|",
+    "^=": "^",
+    "<<=": "<<",
+    ">>=": ">>",
+}
+SHIFTS = ("<<", ">>")  # the right side is an amount, a u32, not another value of the type
 
 SAMPLE = {
     "Eq": "impl Eq for {ty};   // compares field by field, or write `eq` yourself",
@@ -54,6 +72,13 @@ SAMPLE = {
     "Mul": "impl Mul for {ty} {{ fn mul(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
     "Div": "impl Div for {ty} {{ fn div(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
     "Neg": "impl Neg for {ty} {{ fn neg(a: *const {ty}) -> {ty} {{ ... }} }}",
+    "Rem": "impl Rem for {ty} {{ fn rem(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
+    "BitAnd": "impl BitAnd for {ty} {{ fn bitand(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
+    "BitOr": "impl BitOr for {ty} {{ fn bitor(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
+    "BitXor": "impl BitXor for {ty} {{ fn bitxor(a: *const {ty}, b: *const {ty}) -> {ty} {{ ... }} }}",
+    "Shl": "impl Shl for {ty} {{ fn shl(a: *const {ty}, amount: u32) -> {ty} {{ ... }} }}",
+    "Shr": "impl Shr for {ty} {{ fn shr(a: *const {ty}, amount: u32) -> {ty} {{ ... }} }}",
+    "Not": "impl Not for {ty} {{ fn bitnot(a: *const {ty}) -> {ty} {{ ... }} }}",
 }
 
 
@@ -77,10 +102,13 @@ class OperatorMixin(CheckerBase):
         if sym is None:
             return Type.ERROR
         e.op_fn, e.op_swap, e.op_negate = sym, swap, negate
+        if e.op in SHIFTS and e.right.ty is Type.INT_LIT:
+            self._apply(e.right, Type.U32)
         return sym.ty
 
     def _operator_unary(self, e: A.Unary, ty: StructType | EnumType) -> Ty:
-        sym = self._operator_impl(ty, "Neg", "neg", "-", e.op_span if e.op_span.line else e.span)
+        constraint, fname = ("Neg", "neg") if e.op == "-" else ("Not", "bitnot")
+        sym = self._operator_impl(ty, constraint, fname, e.op, e.op_span if e.op_span.line else e.span)
         if sym is None:
             return Type.ERROR
         e.op_fn = sym
@@ -92,3 +120,5 @@ class OperatorMixin(CheckerBase):
         sym = self._operator_impl(ty, constraint, fname, stmt.op, stmt.span)
         if sym is not None:
             stmt.op_fn = sym
+            if stmt.op in ("<<=", ">>=") and stmt.value.ty is Type.INT_LIT:
+                self._apply(stmt.value, Type.U32)

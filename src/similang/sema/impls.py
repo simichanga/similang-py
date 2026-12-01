@@ -39,12 +39,12 @@ class ImplMixin(CheckerBase):
     def _declare_builtin_constraints(self) -> None:
         """Eq, Ordered, Add, ...: built in, but a struct or enum meets them with an impl, so they have signatures."""
         self_ptr = PointerType(ParamType(SELF), False)
-        for name, (fname, count, returns_self) in IMPLEMENTABLE.items():
-            params: list[Ty] = [self_ptr] * count
+        for name, (fname, kinds, returns_self) in IMPLEMENTABLE.items():
+            params: list[Ty] = [self_ptr if kind == "self" else Type.U32 for kind in kinds]
             ret: Ty = ParamType(SELF) if returns_self else Type.BOOL
             sig = A.Signature(
                 fname,
-                [A.Param(letter, self_ptr, NO_SPAN) for letter in "ab"[:count]],
+                [A.Param(letter, ty, NO_SPAN) for letter, ty in zip("ab", params, strict=False)],
                 ret,
                 NO_SPAN,
             )

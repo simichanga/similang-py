@@ -15,6 +15,10 @@ The constraints build on one another:
     Add Sub   +  -                           numbers
     Mul Div   *  /                           numbers
     Neg       unary -                        signed integers and floats
+    Rem       %                              numbers
+    BitAnd BitOr BitXor   & | ^              integers
+    Shl Shr   << >>                          integers
+    Not       unary ~                        integers
     Ordered   < <= > >=, min, max            numbers (includes Eq)
     Numeric   % as, ZERO, ONE, MIN, MAX      numbers (includes Ordered, Printable, Add, Sub, Mul, Div)
     Integer   & | ^ ~ << >>, BITS, {:x}      integer types (includes Numeric)
@@ -35,9 +39,16 @@ INCLUDES: dict[str, tuple[str, ...]] = {
     "Mul": (),
     "Div": (),
     "Neg": (),
+    "Rem": (),
+    "BitAnd": (),
+    "BitOr": (),
+    "BitXor": (),
+    "Shl": (),
+    "Shr": (),
+    "Not": (),
     "Ordered": ("Eq",),
-    "Numeric": ("Ordered", "Printable", "Add", "Sub", "Mul", "Div"),
-    "Integer": ("Numeric",),
+    "Numeric": ("Ordered", "Printable", "Add", "Sub", "Mul", "Div", "Rem"),
+    "Integer": ("Numeric", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Not"),
     "Signed": ("Numeric", "Neg"),
     "Float": ("Signed",),
 }
@@ -51,6 +62,13 @@ GRANTS: dict[str, frozenset[str]] = {
     "Mul": frozenset({"mul"}),
     "Div": frozenset({"div"}),
     "Neg": frozenset({"neg"}),
+    "Rem": frozenset({"rem"}),
+    "BitAnd": frozenset({"bitand"}),
+    "BitOr": frozenset({"bitor"}),
+    "BitXor": frozenset({"bitxor"}),
+    "Shl": frozenset({"shl"}),
+    "Shr": frozenset({"shr"}),
+    "Not": frozenset({"not"}),
     "Ordered": frozenset({"ord"}),
     "Numeric": frozenset({"arith", "consts"}),
     "Integer": frozenset({"bits"}),
@@ -61,15 +79,23 @@ GRANTS: dict[str, frozenset[str]] = {
 NAMES = tuple(INCLUDES)
 
 # the built-in constraints a program's own struct or enum can meet with an impl, and what each asks for:
-# (function, number of *const Self parameters, whether it returns Self rather than bool)
-IMPLEMENTABLE: dict[str, tuple[str, int, bool]] = {
-    "Eq": ("eq", 2, False),
-    "Ordered": ("lt", 2, False),
-    "Add": ("add", 2, True),
-    "Sub": ("sub", 2, True),
-    "Mul": ("mul", 2, True),
-    "Div": ("div", 2, True),
-    "Neg": ("neg", 1, True),
+# (function, its parameters, whether it returns Self rather than bool): "self" is a *const Self, and a shift's
+# amount is a u32
+IMPLEMENTABLE: dict[str, tuple[str, tuple[str, ...], bool]] = {
+    "Eq": ("eq", ("self", "self"), False),
+    "Ordered": ("lt", ("self", "self"), False),
+    "Add": ("add", ("self", "self"), True),
+    "Sub": ("sub", ("self", "self"), True),
+    "Mul": ("mul", ("self", "self"), True),
+    "Div": ("div", ("self", "self"), True),
+    "Rem": ("rem", ("self", "self"), True),
+    "Neg": ("neg", ("self",), True),
+    "BitAnd": ("bitand", ("self", "self"), True),
+    "BitOr": ("bitor", ("self", "self"), True),
+    "BitXor": ("bitxor", ("self", "self"), True),
+    "Shl": ("shl", ("self", "u32"), True),
+    "Shr": ("shr", ("self", "u32"), True),
+    "Not": ("bitnot", ("self",), True),
 }
 
 # the smallest constraint that gives an operation, for the "add a constraint" suggestion
@@ -85,6 +111,13 @@ SUGGEST: dict[str, str] = {
     "consts": "Numeric",
     "bits": "Integer",
     "neg": "Neg",
+    "rem": "Rem",
+    "bitand": "BitAnd",
+    "bitor": "BitOr",
+    "bitxor": "BitXor",
+    "shl": "Shl",
+    "shr": "Shr",
+    "not": "Not",
     "float": "Float",
 }
 
@@ -123,8 +156,10 @@ def satisfies(ty: Ty, constraint: str) -> bool:
         )
     if constraint == "Printable":
         return isinstance(ty, Type) and (ty in INTEGERS or ty in FLOATS or ty is Type.BOOL)
-    if constraint in ("Add", "Sub", "Mul", "Div"):
+    if constraint in ("Add", "Sub", "Mul", "Div", "Rem"):
         return isinstance(ty, Type) and (ty in INTEGERS or ty in FLOATS)
+    if constraint in ("BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Not"):
+        return isinstance(ty, Type) and ty in INTEGERS
     if constraint == "Neg":
         return isinstance(ty, Type) and (ty in FLOATS or (ty in INTEGERS and ty.is_signed))
     if not isinstance(ty, Type):

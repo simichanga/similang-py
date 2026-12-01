@@ -199,7 +199,11 @@ MISTAKES = [
     ("struct P { x: i32 }", "let a: P = P { x: 1 }; let b: bool = a < a;", "doesn't implement Ordered"),
     ("struct P { x: i32 }", "let a: P = P { x: 1 }; let b: P = -a;", "doesn't implement Neg"),
     ("struct P { x: i32 }", "let a: P = P { x: 1 }; a += a;", "doesn't implement Add"),
-    ("struct P { x: i32 }", "let a: P = P { x: 1 }; let b: P = a % a;", "can't apply '%' to P and P"),
+    (
+        "struct P { x: i32 }",
+        "let a: P = P { x: 1 }; let b: P = a % a;",
+        "can't apply '%' to P: it doesn't implement Rem",
+    ),
     (
         "struct P { x: i32 }\nstruct Q { x: i32 }\nimpl Eq for P;\nimpl Eq for Q;",
         "let a: P = P { x: 1 }; let b: Q = Q { x: 1 }; let c: bool = a == b;",
@@ -318,4 +322,106 @@ DERIVE_MISTAKES = [
 @pytest.mark.parametrize(("items", "message"), DERIVE_MISTAKES)
 def test_derived_ordered_mistakes(items: str, message: str) -> None:
     got = errors_of(PRELUDE + items + "\nfn main() -> i32 { return 0; }\n")
+    assert any(message in m for m in got), got
+
+
+BITS = """
+struct Bits { v: u32 }
+impl BitAnd for Bits { fn bitand(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v & b.v }; } }
+impl BitOr for Bits { fn bitor(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v | b.v }; } }
+impl BitXor for Bits { fn bitxor(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v ^ b.v }; } }
+impl Not for Bits { fn bitnot(a: *const Bits) -> Bits { return Bits { v: ~a.v }; } }
+impl Shl for Bits { fn shl(a: *const Bits, amount: u32) -> Bits { return Bits { v: a.v << amount }; } }
+impl Shr for Bits { fn shr(a: *const Bits, amount: u32) -> Bits { return Bits { v: a.v >> amount }; } }
+impl Rem for Bits { fn rem(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v % b.v }; } }
+"""
+
+
+def test_bitwise_operators_remainder_and_shifts_on_a_struct(run: RunFn) -> None:
+    source = (
+        BITS
+        + """
+fn main() -> i32 {
+    let a: Bits = Bits { v: 12 };
+    let b: Bits = Bits { v: 10 };
+    println("{} {} {} {}", (a & b).v, (a | b).v, (a ^ b).v, (~a).v & 255);
+    println("{} {} {}", (a << 2).v, (a >> 2).v, (a % Bits { v: 5 }).v);
+    a <<= 1; a |= b; a &= Bits { v: 30 }; a ^= Bits { v: 1 }; a >>= 1; a %= Bits { v: 8 };
+    println("{}", a.v);
+    return 0;
+}
+"""
+    )
+    assert run(source) == (0, "8 14 6 243\n48 3 2\n5\n")
+
+
+def test_a_shift_amount_can_be_any_integer_type(run: RunFn) -> None:
+    source = (
+        BITS
+        + """
+fn main() -> i32 {
+    let a: Bits = Bits { v: 1 };
+    let small: u8 = 3;
+    let wide: i64 = 4;
+    println("{} {} {}", (a << small).v, (a << wide).v, (a << 5).v);
+    return 0;
+}
+"""
+    )
+    assert run(source) == (0, "8 16 32\n")
+
+
+def test_generic_bitwise_code_serves_integers_and_your_types(run: RunFn) -> None:
+    source = (
+        BITS
+        + """
+fn mask<T: BitAnd + BitOr + Shl>(a: T, b: T) -> T { return (a & b) | (a << 1); }
+fn tidy<T: Integer>(a: T, b: T) -> T { return (~a & b) ^ (a << 2) | (b >> 1); }
+fn modulo<T: Rem>(a: T, b: T) -> T { return a % b; }
+fn main() -> i32 {
+    println("{} {}", mask(Bits { v: 8 }, Bits { v: 14 }).v, mask(6, 3));
+    println("{} {}", tidy(5, 9), modulo(17, 5));
+    println("{}", modulo(Bits { v: 17 }, Bits { v: 5 }).v);
+    return 0;
+}
+"""
+    )
+    assert run(source) == (0, "24 14\n28 2\n2\n")
+
+
+BIT_MISTAKES = [
+    ("let a: P = P { x: 1 }; let b: P = a & a;", "doesn't implement BitAnd"),
+    ("let a: P = P { x: 1 }; let b: P = a | a;", "doesn't implement BitOr"),
+    ("let a: P = P { x: 1 }; let b: P = a ^ a;", "doesn't implement BitXor"),
+    ("let a: P = P { x: 1 }; let b: P = ~a;", "doesn't implement Not"),
+    ("let a: P = P { x: 1 }; let b: P = a << 1;", "doesn't implement Shl"),
+    ("let a: P = P { x: 1 }; let b: P = a >> 1;", "doesn't implement Shr"),
+    ("let a: P = P { x: 1 }; let b: P = a % a;", "doesn't implement Rem"),
+    ("let a: P = P { x: 1 }; a <<= 1;", "doesn't implement Shl"),
+    ("let a: P = P { x: 1 }; a %= a;", "doesn't implement Rem"),
+]
+
+
+@pytest.mark.parametrize(("main", "message"), BIT_MISTAKES)
+def test_bitwise_operator_mistakes(main: str, message: str) -> None:
+    source = "struct P { x: i32 }\nfn main() -> i32 {\n    " + main + "\n    return 0;\n}\n"
+    got = errors_of(source)
+    assert any(message in m for m in got), got
+
+
+GENERIC_MISTAKES = [
+    ("fn f<T: BitAnd>(a: T, b: T) -> T { return a | b; }", "isn't available on T"),
+    ("fn f<T: Rem>(a: T, b: T) -> T { return a + b; }", "isn't available on T"),
+    ("fn f<T: Numeric>(a: T, b: T) -> T { return a & b; }", "isn't available on T"),
+    (
+        "fn f<T: Integer>(a: T, b: T) -> T { return a & b; }\nfn g() -> i32 { f(1.5, 2.5); return 0; }",
+        "doesn't meet the constraint",
+    ),
+    ("fn f<T: Shl>(a: T) -> T { return ~a; }", "isn't available on T"),
+]
+
+
+@pytest.mark.parametrize(("function", "message"), GENERIC_MISTAKES)
+def test_generic_bitwise_mistakes(function: str, message: str) -> None:
+    got = errors_of(function + "\nfn main() -> i32 { return 0; }\n")
     assert any(message in m for m in got), got

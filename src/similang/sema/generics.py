@@ -51,12 +51,12 @@ OPERATOR_CAPABILITY = {
     "-": "sub",
     "*": "mul",
     "/": "div",
-    "%": "arith",
-    "&": "bits",
-    "|": "bits",
-    "^": "bits",
-    "<<": "bits",
-    ">>": "bits",
+    "%": "rem",
+    "&": "bitand",
+    "|": "bitor",
+    "^": "bitxor",
+    "<<": "shl",
+    ">>": "shr",
 }
 ALL_CONSTANTS = ("MIN", "MAX", "ZERO", "ONE", "BITS", "EPSILON", "MIN_POSITIVE", "INFINITY", "NEG_INFINITY", "NAN")
 CONSTRAINT_HELP = "the constraints are " + ", ".join(NAMES)
@@ -212,7 +212,7 @@ class GenericMixin(CheckerBase):
                 return Type.ERROR
             if isinstance(e.right, A.IntLit):
                 self._apply(e.right, Type.U32)
-            if not self._require(lt.name, "bits", span, f"'{op}'"):
+            if not self._require(lt.name, cap, span, f"'{op}'"):
                 return Type.ERROR
             return lt
         if lt != rt:
@@ -225,7 +225,7 @@ class GenericMixin(CheckerBase):
         return Type.BOOL if cap in ("eq", "ord") else param
 
     def _generic_unary(self, e: A.Unary, ty: ParamType) -> Ty:
-        cap = {"-": "neg", "~": "bits"}.get(e.op)
+        cap = {"-": "neg", "~": "not"}.get(e.op)
         if cap is None:
             self.error("E0203", f"unary '{e.op}' needs a bool, found {ty}", known(e.op_span, e.span)).primary(
                 f"'{e.op}' needs a bool"
@@ -957,6 +957,13 @@ def _constraint_hint(constraint: str) -> str:
         "Mul": "Mul is met by numbers, and by a struct or enum with an `impl Mul for ...`",
         "Div": "Div is met by numbers, and by a struct or enum with an `impl Div for ...`",
         "Neg": "Neg is met by signed integers and floats, and by a struct or enum with an `impl Neg for ...`",
+        "Rem": "Rem is met by numbers, and by a struct or enum with an `impl Rem for ...`",
+        "BitAnd": "BitAnd is met by integers, and by a struct or enum with an `impl BitAnd for ...`",
+        "BitOr": "BitOr is met by integers, and by a struct or enum with an `impl BitOr for ...`",
+        "BitXor": "BitXor is met by integers, and by a struct or enum with an `impl BitXor for ...`",
+        "Shl": "Shl is met by integers, and by a struct or enum with an `impl Shl for ...`",
+        "Shr": "Shr is met by integers, and by a struct or enum with an `impl Shr for ...`",
+        "Not": "Not is met by integers, and by a struct or enum with an `impl Not for ...`",
         "Integer": "Integer is met by i8..i64, u8..u64, isize and usize",
         "Signed": "Signed is met by the signed integers and the float types",
         "Float": "Float is met by f32 and f64",

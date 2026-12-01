@@ -1,0 +1,35 @@
+struct Bits { v: u32 }
+struct Wrap8 { n: i32 }
+
+impl BitAnd for Bits { fn bitand(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v & b.v }; } }
+impl BitOr for Bits { fn bitor(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v | b.v }; } }
+impl BitXor for Bits { fn bitxor(a: *const Bits, b: *const Bits) -> Bits { return Bits { v: a.v ^ b.v }; } }
+impl Not for Bits { fn bitnot(a: *const Bits) -> Bits { return Bits { v: ~a.v }; } }
+impl Shl for Bits { fn shl(a: *const Bits, amount: u32) -> Bits { return Bits { v: a.v << amount }; } }
+impl Shr for Bits { fn shr(a: *const Bits, amount: u32) -> Bits { return Bits { v: a.v >> amount }; } }
+impl Eq for Bits;
+impl Rem for Wrap8 { fn rem(a: *const Wrap8, b: *const Wrap8) -> Wrap8 { return Wrap8 { n: a.n % b.n }; } }
+impl Add for Wrap8 { fn add(a: *const Wrap8, b: *const Wrap8) -> Wrap8 { return Wrap8 { n: (a.n + b.n) % 256 }; } }
+
+fn mask<T: BitAnd + BitOr + Shl>(a: T, b: T) -> T { return (a & b) | (a << 1); }
+fn tidy<T: Integer>(a: T, b: T) -> T { return (~a & b) ^ (a << 2) | (b >> 1); }
+fn modulo<T: Rem>(a: T, b: T) -> T { return a % b; }
+
+fn main() -> i32 {
+    let a: Bits = Bits { v: 12 };
+    let b: Bits = Bits { v: 10 };
+    let c: Bits = a & b;
+    let d: Bits = a | b;
+    let e: Bits = a ^ b;
+    println("{} {} {} {}", c.v, d.v, e.v, (~a).v & 255);
+    println("{} {}", (a << 2).v, (a >> 2).v);
+    a <<= 1; a |= b; a &= Bits { v: 30 }; a ^= Bits { v: 1 }; a >>= 1;
+    println("{} {}", a.v, a == Bits { v: 12 });
+    println("{} {}", mask(copy c, copy d).v, mask(6, 3));
+    println("{} {}", tidy(5, 9), tidy(Bits { v: 0 }.v, 8));
+    let w: Wrap8 = Wrap8 { n: 250 };
+    w += Wrap8 { n: 10 };
+    w %= Wrap8 { n: 4 };
+    println("{} {} {}", w.n, modulo(copy w, Wrap8 { n: 2 }).n, modulo(17, 5));
+    return 0;
+}

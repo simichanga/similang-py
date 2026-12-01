@@ -198,7 +198,9 @@ class StmtMixin(CodeGenBase):
         ty = stmt.target.ty
         if stmt.op_fn is not None:  # p += q on a struct or enum: p = add(&p, &q)
             slot = self._place_ptr(stmt.target)
-            result = self.b.call(self.functions[stmt.op_fn], [slot, self._address(stmt.value)])
+            amount = stmt.op in ("<<=", ">>=")
+            operand = self._amount(stmt.value) if amount else self._address(stmt.value)
+            result = self.b.call(self.functions[stmt.op_fn], [slot, operand])
             self.b.store(result, slot)
             return
         if isinstance(ty, ArrayType):  # `a = copy b;` or `a = move b;`: the elements are duplicated
