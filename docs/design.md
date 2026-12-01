@@ -136,7 +136,7 @@ Each phase lands green in CI before the next one starts.
    references and the heap, with the safety checker as its own pass. Structs are nominal types; their
    fields live in a struct table beside the checker and the code generator rather than in
    the type, so a type can later refer to itself through a pointer. Still to come for
-   structs: array fields, struct globals and `==`.
+   structs: array fields and `==`. (Struct globals are shipped: a struct literal of literals.)
 4. **Modules and interop.** `import "path" as name;` with qualified `name::item` access and
    `pub` (done, for functions, globals, structs and enums; names are always qualified,
    with no `use`; the standard library will ship as modules found in a std directory), `extern "C"` (done: scalars and

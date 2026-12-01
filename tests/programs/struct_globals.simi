@@ -1,0 +1,26 @@
+struct Point { x: i32, y: i32 }
+struct Line { from: Point, to: Point, tag: *mut i32 }
+struct Pair<T> { a: T, b: T }
+
+let origin: Point = Point { x: 3, y: 4 };
+const fixed: Point = Point { x: 10, y: 20 };
+let line: Line = Line { from: Point { x: 1, y: 2 }, to: Point { y: 8, x: 7 }, tag: null };
+let pair: Pair<f64> = Pair { a: 1.5, b: 2.5 };
+let counter: i32 = 0;
+
+fn bump(p: *mut Point) -> void { p.x += 1; }
+fn norm(const p: Point) -> i32 { return p.x * p.x + p.y * p.y; }
+
+fn main() -> i32 {
+    origin.x += 1;
+    bump(&origin);
+    let c: Point = copy origin;
+    c.y = 0;
+    line.to.x = 70;
+    line.tag = &counter;
+    *line.tag = 5;
+    println("{} {} {} {}", origin.x, origin.y, c.x, c.y);
+    println("{} {} {} {}", fixed.x, line.from.y, line.to.x, line.to.y);
+    println("{} {} {} {}", pair.a + pair.b, norm(copy origin), norm(copy fixed), counter);
+    return 0;
+}

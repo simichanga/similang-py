@@ -339,13 +339,14 @@ class DeclMixin(CheckerBase):
     def _global(self, let: A.Let) -> None:
         let.declared = self._resolve(let.declared, known(let.type_span, let.span))
         self._check_storable(let.declared, known(let.type_span, let.span))
-        if isinstance(let.declared, StructType | EnumType):
-            kind = "struct" if isinstance(let.declared, StructType) else "enum"
-            self.error("E0228", f"a global can't be a {kind} yet", known(let.type_span, let.span)).primary(
-                f"a {kind} global"
-            ).help(f"declare the {kind} variable inside a function")
+        if isinstance(let.declared, EnumType):
+            self.error("E0228", "a global can't be an enum yet", known(let.type_span, let.span)).primary(
+                "an enum global"
+            ).help("declare the enum variable inside a function")
             let.init.ty = Type.ERROR
             let.declared = Type.ERROR
+        elif isinstance(let.declared, StructType):
+            self._struct_global(let)
         elif isinstance(let.declared, ArrayType):
             self._array_init(let.init, let.declared, let.name, let.type_span, is_global=True)
         else:
@@ -374,6 +375,31 @@ class DeclMixin(CheckerBase):
             )
         )
         let.name = let.sym.name = mangle(let.module, let.name)
+
+    def _struct_global(self, let: A.Let) -> None:
+        """A struct global is set up before the program starts, so it is built from a literal of literals."""
+        init = let.init
+        if not isinstance(init, A.StructLit):
+            self._expr(init)
+            self.error("E0217", "a struct global must be initialised with a struct literal", init.span).primary(
+                "not a struct literal"
+            ).help("write the fields out: Point { x: 1, y: 2 }, or set them at the start of main")
+            init.ty = Type.ERROR
+            return
+        self._expr_hint(init, let.declared)
+        self._require_constant_struct(init)
+        because = (let.type_span, "expected due to this type") if let.type_span.line else None
+        let.init = self._coerce(init, let.declared, f"global '{let.name}'", because)
+
+    def _require_constant_struct(self, e: A.Expr) -> None:
+        if isinstance(e, A.StructLit):
+            for field in e.fields:
+                self._require_constant_struct(field.value)
+        elif not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit | A.TypeConst | A.NullLit):
+            self.error("E0217", "a global must be initialised with literals", e.span).primary("not a literal").help(
+                "fields of a global struct are literals or nested struct literals; "
+                "compute anything else at the start of main"
+            )
 
     def _check_storable(self, ty: Ty, span: Span, *, param: bool = False) -> None:
         if ty is Type.VOID:

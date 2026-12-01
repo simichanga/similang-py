@@ -223,9 +223,21 @@ evaluated in the order written. Structs are values: assigning one, passing it to
 function and returning it all copy. Fields can be read and assigned (`p.x = 1`,
 `s.to.y += 2`) and can hold numbers, bools or other structs; a struct can't contain
 itself. A struct literal can't stand directly in an `if` or `while` condition, as in
-Rust, so wrap it in parentheses there. Value comparison, array fields and struct globals
+Rust, so wrap it in parentheses there. Value comparison and array fields
 are not supported yet. Calling `value.name()` is an error
 with a hint: call a function and pass the value.
+
+A struct can be a global too. It is set up before the program starts, so it is written as a struct
+literal whose fields are literals or nested struct literals; anything computed is assigned at the
+start of `main`. Reading it as a whole value says `copy`, it can't be moved, `const` makes its fields
+constant, and `&local` can't be stored into one of its fields (E0267):
+
+```
+let origin: Point = Point { x: 3, y: 4 };
+const home: Line = Line { from: Point { x: 0, y: 0 }, to: Point { x: 1, y: 1 } };
+```
+
+An enum can't be a global yet (E0228).
 
 Enums are tagged unions: each variant can carry values, and `match` takes them out.
 

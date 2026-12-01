@@ -173,10 +173,11 @@ A type is one of the numeric types, `bool`, `str`, or a struct declared in the f
     let p: Point = Point { x: 1, y: 2 };
 
 Check the spelling, and that the struct is declared with `struct Name { ... }`.""",
-    "E0228": """A global can't be a struct yet.
+    "E0228": """A global can't be an enum yet.
 
-Globals are set up before the program starts, from literals. Declare the struct variable
-inside a function instead.""",
+Globals are set up before the program starts, from literals, and an enum value has no literal form
+that can be built that early. Declare the enum variable inside a function instead. (A struct can be a
+global, as long as it is initialised with a struct literal of literals.)""",
     "E0229": """A name is defined twice.
 
 A struct, or a field within a struct, can only be declared once:

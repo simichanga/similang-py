@@ -81,6 +81,10 @@ class ExprMixin(CodeGenBase):
                 return type_constant(e.target, e.name)
             case A.NullLit():
                 return ir.Constant(self._lltype(e.ty), None)
+            case A.StructLit():  # a struct global: the fields in declaration order
+                assert e.decl is not None
+                values = {init.name: self._constant(init.value) for init in e.fields}
+                return ir.Constant(self._lltype(StructType(e.decl.name)), [values[f.name] for f in e.decl.fields])
         raise AssertionError(f"not a constant: {e!r}")
 
     def _string(self, text: str) -> ir.Constant:

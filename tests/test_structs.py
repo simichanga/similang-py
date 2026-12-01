@@ -183,10 +183,6 @@ def test_random_field_updates_follow_a_python_model(run_isolated: RunFn) -> None
         ("struct A { items: [i32; 3] }\nfn main() -> i32 { return 0; }", "a struct field can't be an array"),
         ("struct A { name: str }\nfn main() -> i32 { return 0; }", "a struct field can't have type str"),
         (
-            POINT + "let origin: Point = Point { x: 0, y: 0 };\nfn main() -> i32 { return 0; }",
-            "a global can't be a struct",
-        ),
-        (
             POINT + "fn make() -> Point { return Point { x: 1, y: 2 }; }\nfn main() -> i32 { make().x = 3; return 0; }",
             "can't assign to a field of a temporary",
         ),
