@@ -1,0 +1,78 @@
+// Generic structs and enums: Pair<A, B>, Option<T>, Result<T, E>, and a self-referential Node<T>.
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+
+struct Node<T> {
+    value: T,
+    next: *Node<T>,
+}
+
+fn swap_pair<A, B>(p: Pair<A, B>) -> Pair<B, A> {
+    return Pair { first: p.second, second: p.first };
+}
+
+fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {
+    match o {
+        Option::Some(v) => { return v; }
+        Option::None => { return fallback; }
+    }
+}
+
+fn find<T: Eq>(items: *T, n: i32, wanted: T) -> Option<i32> {
+    for (let i: i32 = 0; i < n; i++) {
+        if items[i] == wanted {
+            return Option::Some(i);
+        }
+    }
+    return Option::None;
+}
+
+fn divide(a: i32, b: i32) -> Result<i32, u8> {
+    if b == 0 {
+        return Result::Err(1);
+    }
+    return Result::Ok(a / b);
+}
+
+fn sum(list: *Node<i32>) -> i32 {
+    let total: i32 = 0;
+    let cur: *Node<i32> = list;
+    while cur != null {
+        total += cur.value;
+        cur = cur.next;
+    }
+    return total;
+}
+
+fn main() -> i32 {
+    let p: Pair<i32, f64> = Pair { first: 1, second: 2.5 };
+    let q: Pair<f64, i32> = swap_pair(p);
+    println("{} {} {} {}", p.first, p.second, q.first, q.second);
+    let xs: [i32; 4] = [10, 20, 30, 40];
+    println("{} {}", unwrap_or(find(&xs[0], 4, 30), -1), unwrap_or(find(&xs[0], 4, 99), -1));
+    match divide(10, 2) {
+        Result::Ok(v) => { println("ok {}", v); }
+        Result::Err(code) => { println("error {}", code); }
+    }
+    match divide(1, 0) {
+        Result::Ok(v) => { println("ok {}", v); }
+        Result::Err(code) => { println("error {}", code); }
+    }
+    let c: Node<i32> = Node { value: 3, next: null };
+    let b: Node<i32> = Node { value: 2, next: &c };
+    let a: Node<i32> = Node { value: 1, next: &b };
+    println("{}", sum(&a));
+    return 0;
+}

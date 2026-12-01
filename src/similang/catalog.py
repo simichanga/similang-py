@@ -310,6 +310,14 @@ Type parameters in one list must have different names, and a name that is alread
 
 A generic function whose body calls itself with a bigger type each time (f<T> calling f<*T>) would
 need infinitely many instances. Rewrite it so the type stops changing.""",
+    "E0255": """A generic type used without its type arguments.
+
+    struct Pair<A, B> { first: A, second: B }
+    let p: Pair = ...;               // error: which A and B?
+    let p: Pair<i32, f64> = ...;     // fine
+
+In an expression the arguments are usually worked out for you: `Pair { first: 1, second: 2.5 }`.
+Write them as `Pair::<i32, f64> { ... }` or `Option::<i32>::None` when nothing else decides them.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

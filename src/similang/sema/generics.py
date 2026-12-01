@@ -20,9 +20,9 @@ import copy
 from similang import ast as A
 from similang.constraints import NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
 from similang.diagnostics import Span
-from similang.sema.base import CheckerBase, known, mangle
+from similang.sema.base import CheckerBase, known, mangle, show
 from similang.sema.names import similar_name
-from similang.types import STORABLE, TYPE_NAMES, EnumType, ParamType, PointerType, StructType, Ty, Type
+from similang.types import STORABLE, TYPE_NAMES, EnumType, NamedType, ParamType, PointerType, StructType, Ty, Type
 
 MAX_INSTANCE_DEPTH = 32  # a generic that instantiates itself with ever-larger types is stopped here
 
@@ -58,15 +58,6 @@ def type_key(ty: Ty) -> str:
     return str(ty)
 
 
-def substitute(ty: Ty, mapping: dict[str, Ty]) -> Ty:
-    """`ty` with the type parameters in `mapping` replaced (once; replacements are not searched again)."""
-    if isinstance(ty, ParamType):
-        return mapping.get(ty.name, ty)
-    if isinstance(ty, PointerType):
-        return PointerType(substitute(ty.pointee, mapping))
-    return ty
-
-
 class GenericMixin(CheckerBase):
     # ---- declaring ----
 
@@ -96,10 +87,11 @@ class GenericMixin(CheckerBase):
                 "the entry point has no type parameters"
             )
         self.type_args = {tp.name: ParamType(tp.name) for tp in fn.type_params}
+        self.generic_bounds = {tp.name: closure(tp.bounds) for tp in fn.type_params}  # for `Range<T>` in a signature
         for p in fn.params:
             p.ty = self._resolve(p.ty, known(p.type_span, p.span))
         fn.ret = self._resolve(fn.ret, known(fn.ret_span, fn.span))
-        self.type_args = {}
+        self.type_args, self.generic_bounds = {}, None
         params: list[Ty] = [p.ty for p in fn.params]
         symbol = A.Symbol(
             fn.name,
@@ -293,6 +285,376 @@ class GenericMixin(CheckerBase):
             ok = self._require(param.name, cap, span, "printing with this placeholder") and ok
         return ok
 
+    # ---- generic structs and enums ----
+
+    def _validate_type_params(self, type_params: list[A.TypeParam]) -> None:
+        """Check a list of type parameters: distinct names that hide no type, and constraints that exist."""
+        seen: dict[str, A.TypeParam] = {}
+        for tp in type_params:
+            if tp.name in seen:
+                self.error("E0253", f"type parameter '{tp.name}' is declared twice", tp.name_span).primary(
+                    "declared again here"
+                ).secondary(seen[tp.name].name_span, "first declared here")
+            elif tp.name in self.type_scope[self.module] or tp.name in TYPE_NAMES:
+                self.error(
+                    "E0253", f"type parameter '{tp.name}' has the name of an existing type", tp.name_span
+                ).primary("this would hide the type").help("pick another name, such as T or Item")
+            seen.setdefault(tp.name, tp)
+            for bound, span in zip(tp.bounds, tp.bound_spans, strict=False):
+                if bound not in NAMES:
+                    diag = self.error("E0249", f"unknown constraint '{bound}'", span).primary("not a constraint")
+                    near = similar_name(bound, NAMES)
+                    if near:
+                        diag.suggest(span, near, f"did you mean '{near}'?")
+                    else:
+                        diag.help(CONSTRAINT_HELP)
+
+    def _has_param(self, ty: Ty) -> bool:
+        """Does `ty` mention a type parameter that is still unknown?"""
+        if isinstance(ty, ParamType):
+            return True
+        if isinstance(ty, PointerType):
+            return self._has_param(ty.pointee)
+        if isinstance(ty, StructType | EnumType):
+            origin = self.type_origin.get(ty.name)
+            return origin is not None and any(self._has_param(a) for a in origin[1])
+        return False
+
+    def _substitute(self, ty: Ty, mapping: dict[str, Ty], span: Span) -> Ty:
+        """`ty` with the type parameters in `mapping` replaced (once; replacements are not searched again)."""
+        if isinstance(ty, ParamType):
+            return mapping.get(ty.name, ty)
+        if isinstance(ty, PointerType):
+            inner = self._substitute(ty.pointee, mapping, span)
+            return Type.ERROR if inner is Type.ERROR else PointerType(inner)
+        if isinstance(ty, StructType | EnumType):
+            origin = self.type_origin.get(ty.name)
+            if origin is not None and any(self._has_param(a) for a in origin[1]):
+                args = tuple(self._substitute(a, mapping, span) for a in origin[1])
+                if Type.ERROR in args:
+                    return Type.ERROR
+                key = self._instantiate_type(origin[0], args, span)
+                if key is None:
+                    return Type.ERROR
+                return type(ty)(key)
+        return ty
+
+    def _generic_use_type(self, ty: NamedType, key: str, span: Span) -> Ty:
+        """`Pair<i32, f64>` written as a type: check the arguments and give back the instance."""
+        template = self.generic_types[key]
+        params = template.type_params
+        if not ty.args:
+            self.error("E0255", f"'{ty.name}' is generic and needs type arguments", span).primary(
+                "no type arguments"
+            ).help(f"write {ty.name}<{', '.join(tp.name for tp in params)}> with a type for each")
+            return Type.ERROR
+        if len(ty.args) != len(params):
+            self.error("E0252", f"'{ty.name}' has {len(params)} type parameter(s), {len(ty.args)} given", span).primary(
+                f"expected {len(params)}"
+            )
+            return Type.ERROR
+        args = tuple(self._resolve(a, span) for a in ty.args)
+        if Type.ERROR in args:
+            return Type.ERROR
+        for tp, arg in zip(params, args, strict=True):
+            for constraint in tp.bounds:
+                if constraint in NAMES and not self._meets(arg, constraint):
+                    self.error(
+                        "E0248", f"{arg} doesn't meet the constraint {constraint} that {tp.name} needs", span
+                    ).primary(f"{tp.name} is {arg} here").secondary(
+                        known(template.name_span, template.span), f"'{ty.name}' requires {tp.name}: {constraint}"
+                    ).help(_constraint_hint(constraint))
+                    return Type.ERROR
+        instance = self._instantiate_type(key, args, span)
+        if instance is None:
+            return Type.ERROR
+        return StructType(instance) if isinstance(template, A.StructDecl) else EnumType(instance)
+
+    def _instantiate_type(self, key: str, args: tuple[Ty, ...], span: Span) -> str | None:
+        """The struct or enum made from generic `key` with these arguments; built once, then reused."""
+        template = self.generic_types[key]
+        name = f"{key}<{','.join(type_key(a) for a in args)}>"
+        if name in self.structs or name in self.enums:
+            return name
+        if self.type_depth >= MAX_INSTANCE_DEPTH:
+            self.error("E0254", f"'{key}' needs more than {MAX_INSTANCE_DEPTH} nested instances", span).primary(
+                "this type keeps growing"
+            )
+            return None
+        clone = copy.deepcopy(template)
+        clone.type_params = []
+        clone.name = name
+        self.type_origin[name] = (key, args)
+        if isinstance(clone, A.StructDecl):
+            self.structs[name] = clone  # registered first, so a member can point back at the type
+        else:
+            self.enums[name] = clone
+        mapping = {tp.name: a for tp, a in zip(template.type_params, args, strict=True)}
+        saved = (self.module, self.type_args, self.generic_bounds)
+        self.module, self.type_args = template.module, mapping
+        self.type_depth += 1
+        if isinstance(clone, A.StructDecl):
+            for f in clone.fields:
+                where = known(f.type_span, f.span)
+                f.ty = self._check_member(self._resolve(f.ty, where), where, "a struct field")
+        else:
+            for v in clone.variants:
+                for i, ty in enumerate(v.payload):
+                    where = v.payload_spans[i] if i < len(v.payload_spans) else v.span
+                    v.payload[i] = self._check_member(self._resolve(ty, where), where, "a variant's value")
+        self.type_depth -= 1
+        self.module, self.type_args, self.generic_bounds = saved
+        if self._contains(name, name, set()):
+            kind = "struct" if isinstance(clone, A.StructDecl) else "enum"
+            self.error(
+                "E0230", f"{kind} '{show(name)}' contains itself, so it would have no finite size", span
+            ).primary(f"a {kind} can't hold itself")
+        if not any(self._has_param(a) for a in args):  # one with unknown parameters is only for the checker's use
+            assert self.program is not None
+            self.program.items.append(clone)
+        return name
+
+    def _validate_generic_types(self) -> None:
+        """Check each generic struct and enum once, with its parameters unknown, and keep what its members look like."""
+        for key, template in list(self.generic_types.items()):
+            self.module = template.module
+            self._validate_type_params(template.type_params)
+            probe = copy.deepcopy(template)
+            self.type_args = {tp.name: ParamType(tp.name) for tp in template.type_params}
+            self.generic_bounds = {tp.name: closure(tp.bounds) for tp in template.type_params}
+            if isinstance(probe, A.StructDecl):
+                fields: dict[str, Ty] = {}
+                for f in probe.fields:
+                    where = known(f.type_span, f.span)
+                    ty = self._check_member(self._resolve(f.ty, where), where, "a struct field")
+                    if f.name in fields:
+                        self.error(
+                            "E0229", f"struct '{show(key)}' already has a field '{f.name}'", f.name_span
+                        ).primary("defined a second time")
+                    fields.setdefault(f.name, ty)
+                self.generic_fields[key] = fields
+            else:
+                variants: dict[str, list[Ty]] = {}
+                for v in probe.variants:
+                    payload: list[Ty] = []
+                    for i, ty in enumerate(v.payload):
+                        where = v.payload_spans[i] if i < len(v.payload_spans) else v.span
+                        payload.append(self._check_member(self._resolve(ty, where), where, "a variant's value"))
+                    if v.name in variants:
+                        self.error(
+                            "E0229", f"enum '{show(key)}' already has a variant '{v.name}'", v.name_span
+                        ).primary("defined a second time")
+                    variants.setdefault(v.name, payload)
+                self.generic_variants[key] = variants
+            self.type_args, self.generic_bounds = {}, None
+
+    def _expr_hint(self, e: A.Expr, hint: Ty | None) -> Ty:
+        """Check `e` knowing which type it is wanted as (so `Option::None` or a literal can take it)."""
+        self.expected = hint
+        return self._expr(e)
+
+    def _lookup_type_key(self, name: str, module: str | None, span: Span) -> str | None:
+        return self._type_key(name) if module is None else self._module_type_key(module, name, span)
+
+    def _bind_from_hint(self, hint: Ty | None, key: str, params: list[A.TypeParam], bindings: dict[str, Ty]) -> None:
+        origin = self.type_origin.get(hint.name) if isinstance(hint, StructType | EnumType) else None
+        if origin is not None and origin[0] == key:
+            for tp, arg in zip(params, origin[1], strict=True):
+                bindings.setdefault(tp.name, arg)
+
+    def _finish_bindings(
+        self,
+        bindings: dict[str, Ty],
+        params: list[A.TypeParam],
+        literals: dict[str, list[A.Expr]],
+        span: Span,
+        what: str,
+        write: str,
+    ) -> bool:
+        """Default what only literals decided, report what nothing decided, and check the constraints."""
+        for name, exprs in literals.items():
+            if name not in bindings:
+                bindings[name] = Type.F64 if any(a.ty is Type.FLOAT_LIT for a in exprs) else Type.I32
+        for tp in params:
+            if tp.name not in bindings:
+                self.error("E0251", f"can't infer the type of {tp.name} for {what}", span).primary(
+                    f"{tp.name} isn't decided by anything here"
+                ).help(f"say which type: {write}")
+                return False
+        for tp in params:
+            for constraint in tp.bounds:
+                if constraint in NAMES and not self._meets(bindings[tp.name], constraint):
+                    self.error(
+                        "E0248",
+                        f"{bindings[tp.name]} doesn't meet the constraint {constraint} that {tp.name} needs",
+                        span,
+                    ).primary(f"{tp.name} is {bindings[tp.name]} here").help(_constraint_hint(constraint))
+                    return False
+        return True
+
+    def _struct_decl_for(self, e: A.StructLit, hint: Ty | None) -> A.StructDecl | None:
+        """The struct a literal builds, working out a generic one's type arguments; checks its field values."""
+        span = known(e.name_span, e.span)
+        key = self._lookup_type_key(e.name, e.module, span)
+        if key is None:
+            for init in e.fields:
+                self._expr(init.value)
+            if e.module is None:
+                self._resolve(NamedType(e.name), span)
+            return None
+        if key in self.generic_types:
+            return self._generic_struct_decl(e, key, hint)
+        decl = self.structs.get(key)
+        if decl is None:
+            for init in e.fields:
+                self._expr(init.value)
+            self.error("E0227", f"'{show(key)}' is an enum, not a struct", span).primary(
+                "enums are built with Enum::Variant"
+            )
+            return None
+        for init in e.fields:
+            found = decl.field(init.name)
+            self._expr_hint(init.value, found.ty if found is not None else None)
+        return decl
+
+    def _generic_struct_decl(self, e: A.StructLit, key: str, hint: Ty | None) -> A.StructDecl | None:
+        template = self.generic_types[key]
+        assert isinstance(template, A.StructDecl)
+        params = template.type_params
+        names = {tp.name for tp in params}
+        patterns = self.generic_fields[key]
+        span = known(e.name_span, e.span)
+        bindings: dict[str, Ty] = {}
+        if e.type_args:
+            if not self._explicit_bindings(e.type_args, e.type_arg_spans, params, bindings, span, e.name):
+                return None
+        else:
+            self._bind_from_hint(hint, key, params, bindings)
+        for init in e.fields:
+            pattern = patterns.get(init.name)
+            self._expr_hint(init.value, pattern if pattern is not None and not self._has_param(pattern) else None)
+        literals: dict[str, list[A.Expr]] = {}
+        for init in e.fields:
+            pattern = patterns.get(init.name)
+            actual = init.value.ty
+            if pattern is None:
+                continue
+            if actual is Type.ERROR:
+                return None
+            if isinstance(actual, Type) and actual.is_literal and isinstance(pattern, ParamType):
+                literals.setdefault(pattern.name, []).append(init.value)
+            elif isinstance(actual, Type) and (actual.is_literal or actual is Type.NULL_LIT):
+                continue
+            elif not self._unify_type(pattern, actual, bindings, names):
+                wanted = self._substitute(pattern, bindings, span)
+                self.error("E0202", f"field '{init.name}' expects {wanted}, found {actual}", init.value.span).primary(
+                    f"expected {wanted}, found {actual}"
+                )
+                return None
+        write = f"{e.name}::<{', '.join(tp.name for tp in params)}> {{ ... }}"
+        if not self._finish_bindings(bindings, params, literals, span, f"the struct literal '{e.name}'", write):
+            return None
+        instance = self._instantiate_type(key, tuple(bindings[tp.name] for tp in params), span)
+        return self.structs[instance] if instance is not None else None
+
+    def _enum_decl_for(self, e: A.VariantExpr, hint: Ty | None) -> A.EnumDecl | None:
+        """The enum a variant belongs to (working out a generic one's type arguments); its payload is checked here."""
+        span = known(e.enum_span, e.span)
+        key = self._lookup_type_key(e.enum, e.module, span)
+        if key is None:
+            for arg in e.args:
+                self._expr(arg)
+            if e.module is None:
+                self._resolve(NamedType(e.enum), span)
+            return None
+        if key in self.generic_types:
+            return self._generic_enum_decl(e, key, hint)
+        decl = self.enums.get(key)
+        if decl is None:
+            for arg in e.args:
+                self._expr(arg)
+            self.error("E0227", f"'{show(key)}' is a struct, not an enum", span).primary(
+                "structs are built with Name { field: value }"
+            )
+            return None
+        variant = decl.variant(e.variant)
+        for i, arg in enumerate(e.args):
+            self._expr_hint(arg, variant.payload[i] if variant is not None and i < len(variant.payload) else None)
+        return decl
+
+    def _generic_enum_decl(self, e: A.VariantExpr, key: str, hint: Ty | None) -> A.EnumDecl | None:
+        template = self.generic_types[key]
+        assert isinstance(template, A.EnumDecl)
+        params = template.type_params
+        names = {tp.name for tp in params}
+        patterns = self.generic_variants[key].get(e.variant)
+        span = known(e.enum_span, e.span)
+        bindings: dict[str, Ty] = {}
+        if e.type_args:
+            if not self._explicit_bindings(e.type_args, e.type_arg_spans, params, bindings, span, e.enum):
+                return None
+        else:
+            self._bind_from_hint(hint, key, params, bindings)
+        shapes = patterns or []
+        for i, arg in enumerate(e.args):
+            pattern = shapes[i] if i < len(shapes) else None
+            self._expr_hint(arg, pattern if pattern is not None and not self._has_param(pattern) else None)
+        literals: dict[str, list[A.Expr]] = {}
+        for i, arg in enumerate(e.args):
+            pattern = shapes[i] if i < len(shapes) else None
+            actual = arg.ty
+            if pattern is None:
+                continue
+            if actual is Type.ERROR:
+                return None
+            if isinstance(actual, Type) and actual.is_literal and isinstance(pattern, ParamType):
+                literals.setdefault(pattern.name, []).append(arg)
+            elif isinstance(actual, Type) and (actual.is_literal or actual is Type.NULL_LIT):
+                continue
+            elif not self._unify_type(pattern, actual, bindings, names):
+                wanted = self._substitute(pattern, bindings, span)
+                self.error(
+                    "E0202", f"value {i + 1} of '{e.variant}' expects {wanted}, found {actual}", arg.span
+                ).primary(f"expected {wanted}, found {actual}")
+                return None
+        write = f"{e.enum}::<{', '.join(tp.name for tp in params)}>::{e.variant}"
+        if not self._finish_bindings(bindings, params, literals, span, f"the variant '{e.enum}::{e.variant}'", write):
+            return None
+        instance = self._instantiate_type(key, tuple(bindings[tp.name] for tp in params), span)
+        return self.enums[instance] if instance is not None else None
+
+    def _explicit_bindings(
+        self,
+        written: list[Ty],
+        spans: list[Span],
+        params: list[A.TypeParam],
+        bindings: dict[str, Ty],
+        span: Span,
+        name: str,
+    ) -> bool:
+        if len(written) != len(params):
+            self.error("E0252", f"'{name}' has {len(params)} type parameter(s), {len(written)} given", span).primary(
+                f"expected {len(params)}"
+            )
+            return False
+        for tp, ty, ty_span in zip(params, written, spans, strict=True):
+            resolved = self._resolve(ty, ty_span)
+            if resolved is Type.ERROR:
+                return False
+            bindings[tp.name] = resolved
+        return True
+
+    def _pattern_enum_matches(self, pat: A.Pattern, decl: A.EnumDecl) -> bool | None:
+        """For `Option::Some(x)` against a value of type Option<i32>: does the pattern name that enum?
+
+        None when the pattern names an ordinary enum, which the caller checks the usual way.
+        """
+        key = self._lookup_type_key(pat.enum or "", pat.module, known(pat.enum_span, pat.span))
+        if key is None or key not in self.generic_types:
+            return None
+        origin = self.type_origin.get(decl.name)
+        return origin is not None and origin[0] == key
+
     # ---- calling ----
 
     def _unify_type(self, pattern: Ty, actual: Ty, bindings: dict[str, Ty], names: set[str]) -> bool:
@@ -306,6 +668,10 @@ class GenericMixin(CheckerBase):
             return isinstance(actual, PointerType) and self._unify_type(
                 pattern.pointee, actual.pointee, bindings, names
             )
+        if isinstance(pattern, StructType | EnumType) and type(actual) is type(pattern):
+            mine, theirs = self.type_origin.get(pattern.name), self.type_origin.get(actual.name)
+            if mine and theirs and mine[0] == theirs[0]:  # two instances of one generic: match their arguments
+                return all(self._unify_type(p, a, bindings, names) for p, a in zip(mine[1], theirs[1], strict=True))
         return pattern == actual
 
     def _meets(self, ty: Ty, constraint: str) -> bool:
@@ -346,7 +712,7 @@ class GenericMixin(CheckerBase):
             if isinstance(actual, Type) and (actual.is_literal or actual is Type.NULL_LIT):
                 continue  # a literal for a concrete parameter: coercing it below settles it
             if not self._unify_type(pattern, actual, bindings, names):
-                wanted = substitute(pattern, bindings)
+                wanted = self._substitute(pattern, bindings, e.span)
                 self.error(
                     "E0202", f"argument {i + 1} of '{shown}' expects {wanted}, found {actual}", arg.span
                 ).primary(f"expected {wanted}, found {actual}").secondary(sym.span, f"'{shown}' is defined here")
@@ -374,8 +740,8 @@ class GenericMixin(CheckerBase):
                         sym.span, f"'{shown}' requires {tp.name}: {constraint}"
                     ).help(_constraint_hint(constraint))
                     return Type.ERROR
-        concrete = [substitute(p, bindings) for p in sym.params]
-        ret = substitute(sym.ty, bindings)
+        concrete = [self._substitute(p, bindings, e.span) for p in sym.params]
+        ret = self._substitute(sym.ty, bindings, e.span)
         for i, (arg, pty) in enumerate(zip(e.args, concrete, strict=True)):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
             e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)

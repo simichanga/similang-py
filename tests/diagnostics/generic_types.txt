@@ -1,0 +1,49 @@
+error[E0255]: 'Pair' is generic and needs type arguments
+  --> generic_types.simi:17:12
+   |
+17 |     let a: Pair = Pair { first: 1, second: 2 };
+   |            ^^^^ no type arguments
+   |
+   = help: write Pair<A, B> with a type for each
+
+error[E0252]: 'Pair' has 2 type parameter(s), 1 given
+  --> generic_types.simi:18:12
+   |
+18 |     let b: Pair<i32> = Pair { first: 1, second: 2 };
+   |            ^^^^^^^^^ expected 2
+
+error[E0202]: field 'second' expects i32, found i64
+  --> generic_types.simi:19:61
+   |
+19 |     let c: Pair<i32, i32> = Pair { first: 1 as i32, second: 2 as i64 };
+   |                                                             ^^^^^^^^ expected i32, found i64
+
+error[E0248]: bool doesn't meet the constraint Ordered that T needs
+  --> generic_types.simi:20:12
+   |
+11 | struct Range<T: Ordered> {
+   |        ----- 'Range' requires T: Ordered
+...
+20 |     let d: Range<bool> = Range { low: true, high: false };
+   |            ^^^^^^^^^^^ T is bool here
+   |
+   = help: Ordered is met by the integer and float types
+
+error[E0248]: bool doesn't meet the constraint Ordered that T needs
+  --> generic_types.simi:20:26
+   |
+20 |     let d: Range<bool> = Range { low: true, high: false };
+   |                          ^^^^^ T is bool here
+   |
+   = help: Ordered is met by the integer and float types
+
+error[E0236]: variant 'Some' takes 1 value(s), 2 given
+  --> generic_types.simi:21:26
+   |
+ 7 |     Some(T),
+   |     ---- declared here
+...
+21 |     let e: Option<i32> = Option::Some(1, 2);
+   |                          ^^^^^^^^^^^^^^^^^^ expected 1, found 2
+
+error: aborting due to 6 previous errors

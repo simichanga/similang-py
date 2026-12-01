@@ -5,7 +5,7 @@ from __future__ import annotations
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Diagnostic, Diagnostics, Span
 from similang.sema.names import Scopes
-from similang.types import ArrayType, ParamType, Ty, Type
+from similang.types import ArrayType, NamedType, ParamType, Ty, Type
 
 
 def known(span: Span, fallback: Span) -> Span:
@@ -55,6 +55,14 @@ class CheckerBase:
         self.generic_caps: dict[str, set[str]] = {}  # what each parameter's constraints allow
         self.generic_bounds: dict[str, set[str]] | None = None  # set only while checking a generic body
         self.depth = 0
+        # generic structs and enums: the templates, what their members look like with the parameters
+        # still unknown, and where each instance came from (template key, type arguments)
+        self.generic_types: dict[str, A.StructDecl | A.EnumDecl] = {}
+        self.generic_fields: dict[str, dict[str, Ty]] = {}
+        self.generic_variants: dict[str, dict[str, list[Ty]]] = {}
+        self.type_origin: dict[str, tuple[str, tuple[Ty, ...]]] = {}
+        self.type_depth = 0
+        self.expected: Ty | None = None  # the type the expression about to be checked is wanted as, if known
         self.loop_depth = 0
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:
@@ -115,6 +123,36 @@ class CheckerBase:
         raise NotImplementedError
 
     def _drain_instances(self) -> None:
+        raise NotImplementedError
+
+    def _expr_hint(self, e: A.Expr, hint: Ty | None) -> Ty:
+        raise NotImplementedError
+
+    def _has_param(self, ty: Ty) -> bool:
+        raise NotImplementedError
+
+    def _struct_decl_for(self, e: A.StructLit, hint: Ty | None) -> A.StructDecl | None:
+        raise NotImplementedError
+
+    def _enum_decl_for(self, e: A.VariantExpr, hint: Ty | None) -> A.EnumDecl | None:
+        raise NotImplementedError
+
+    def _generic_use_type(self, ty: NamedType, key: str, span: Span) -> Ty:
+        raise NotImplementedError
+
+    def _validate_generic_types(self) -> None:
+        raise NotImplementedError
+
+    def _pattern_enum_matches(self, pat: A.Pattern, decl: A.EnumDecl) -> bool | None:
+        raise NotImplementedError
+
+    def _module_type_key(self, alias: str, name: str, span: Span) -> str | None:
+        raise NotImplementedError
+
+    def _check_member(self, ty: Ty, span: Span, what: str) -> Ty:
+        raise NotImplementedError
+
+    def _contains(self, root: str, name: str, visiting: set[str]) -> bool:
         raise NotImplementedError
 
     def _resolve(self, ty: Ty, span: Span) -> Ty:

@@ -1,0 +1,23 @@
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+struct Range<T: Ordered> {
+    low: T,
+    high: T,
+}
+
+fn main() -> i32 {
+    let a: Pair = Pair { first: 1, second: 2 };
+    let b: Pair<i32> = Pair { first: 1, second: 2 };
+    let c: Pair<i32, i32> = Pair { first: 1 as i32, second: 2 as i64 };
+    let d: Range<bool> = Range { low: true, high: false };
+    let e: Option<i32> = Option::Some(1, 2);
+    return 0;
+}

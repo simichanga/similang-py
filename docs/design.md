@@ -104,10 +104,12 @@ Each phase lands green in CI before the next one starts.
    with no `use`; the standard library will ship as modules found in a std directory), `extern "C"` (done: scalars and
    pointers, with `sizeof`, enough to call malloc and free) and inline assembly. Extern signatures are limited to scalars and pointers
    until struct passing by value is lowered per platform ABI.
-5. **Generics.** (Slice 1 done: generic functions with the built-in constraints Eq, Ordered,
-   Numeric, Integer, Signed and Float, checked once against them and instantiated per set of
-   types by re-checking a pristine copy of the tree. Next: generic structs and enums, then
-   user-defined constraints, then variadics: homogeneous `...T` and variadic extern C first,
+5. **Generics.** (Slices 1 and 2 done: generic functions, structs and enums with the built-in
+   constraints Eq, Ordered, Numeric, Integer, Signed and Float, checked once against them and
+   instantiated per set of types by re-checking a pristine copy of the tree; type arguments
+   inferred from arguments, fields and the wanted type, or written with `::<...>`. Next:
+   user-defined constraints (the open question is how a type gets the functions: type-namespaced
+   functions, impl blocks, or overloading), then variadics: homogeneous `...T` and variadic extern C first,
    heterogeneous packs after.) Needed so containers can be written in similang. Functions and
    structs generic over types, monomorphised, with named constraints.
 6. **Standard library written in similang.** Dynamic containers, strings and

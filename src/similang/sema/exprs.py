@@ -18,7 +18,6 @@ from similang.types import (
     STORABLE,
     ArrayType,
     EnumType,
-    NamedType,
     ParamType,
     PointerType,
     StructType,
@@ -324,16 +323,9 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         return found.ty
 
-    def _struct_lit(self, e: A.StructLit) -> Ty:
-        for init in e.fields:
-            self._expr(init.value)
-        resolved = self._resolve(NamedType(e.name, e.module), known(e.name_span, e.span))
-        decl = self.structs.get(resolved.name) if isinstance(resolved, StructType) else None
+    def _struct_lit(self, e: A.StructLit, hint: Ty | None = None) -> Ty:
+        decl = self._struct_decl_for(e, hint)
         if decl is None:
-            if isinstance(resolved, EnumType):
-                self.error("E0227", f"'{resolved}' is an enum, not a struct", known(e.name_span, e.span)).primary(
-                    "enums are built with Enum::Variant"
-                )
             return Type.ERROR
         e.decl = decl
         given: dict[str, A.FieldInit] = {}
@@ -366,18 +358,13 @@ class ExprMixin(CheckerBase):
             )
         return StructType(decl.name)
 
-    def _variant(self, e: A.VariantExpr) -> Ty:
-        for arg in e.args:
-            self._expr(arg)
+    def _variant(self, e: A.VariantExpr, hint: Ty | None = None) -> Ty:
         if e.module is None and e.enum in self.type_args:
+            for arg in e.args:
+                self._expr(arg)
             return self._type_param_const(e)
-        resolved = self._resolve(NamedType(e.enum, e.module), known(e.enum_span, e.span))
-        decl = self.enums.get(resolved.name) if isinstance(resolved, EnumType) else None
+        decl = self._enum_decl_for(e, hint)
         if decl is None:
-            if isinstance(resolved, StructType):
-                self.error("E0227", f"'{resolved}' is a struct, not an enum", known(e.enum_span, e.span)).primary(
-                    "structs are built with Name { field: value }"
-                )
             return Type.ERROR
         e.decl = decl
         variant = decl.variant(e.variant)
@@ -451,6 +438,7 @@ class ExprMixin(CheckerBase):
         return e.ty
 
     def _infer(self, e: A.Expr) -> Ty:
+        hint, self.expected = self.expected, None  # a wanted type applies to this expression only, not its parts
         match e:
             case A.IntLit():
                 if not LITERAL_MIN <= e.value <= LITERAL_MAX:
@@ -490,9 +478,9 @@ class ExprMixin(CheckerBase):
             case A.FieldAccess():
                 return self._field(e)
             case A.StructLit():
-                return self._struct_lit(e)
+                return self._struct_lit(e, hint)
             case A.VariantExpr():
-                return self._variant(e)
+                return self._variant(e, hint)
             case A.NullLit():
                 return Type.NULL_LIT
             case A.SizeOf():
@@ -715,8 +703,11 @@ class ExprMixin(CheckerBase):
 
     def _call(self, e: A.Call) -> Ty:
         sym = self.scopes.lookup(e.callee) if e.module is None else self._module_symbol(e.module, e.callee, e.span)
-        for arg in e.args:
-            self._expr(arg)
+        for i, arg in enumerate(e.args):
+            wanted = None
+            if sym is not None and sym.kind is A.SymbolKind.FUNCTION and i < len(sym.params):
+                wanted = None if self._has_param(sym.params[i]) else sym.params[i]
+            self._expr_hint(arg, wanted)
         if e.module is not None and sym is None:
             return Type.ERROR
         if sym is None:

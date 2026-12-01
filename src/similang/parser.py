@@ -224,11 +224,13 @@ class Parser:
             return type_from_name(self._advance().text)
         if self._at(T.IDENT):
             first = self._advance()
+            module = None
             if first.text in self.aliases and self._at(T.COLONCOLON):
                 self._advance()
-                name = self._expect(T.IDENT, f"a type name from module '{first.text}'")
-                return NamedType(name.text, first.text)
-            return NamedType(first.text)  # a struct or an enum; the checker says which
+                module = first.text
+                first = self._expect(T.IDENT, f"a type name from module '{module}'")
+            args = tuple(self._angle_types()[0]) if self._at(T.LT) else ()
+            return NamedType(first.text, module, args)  # a struct or an enum; the checker says which
         self._fail(f"expected a type, found {self.tok.describe()}", label="expected a type", help=TYPE_HELP)
 
     def _type_and_span(self) -> tuple[Ty, Span]:
@@ -252,6 +254,7 @@ class Parser:
     def _struct(self) -> A.StructDecl:
         start = self._expect(T.STRUCT, "'struct'")
         name = self._expect(T.IDENT, "a struct name")
+        type_params = self._type_params() if self._at(T.LT) else []
         self._expect(T.LBRACE, "'{' after the struct name")
         fields: list[A.FieldDecl] = []
         while not self._at(T.RBRACE, T.EOF):
@@ -262,7 +265,7 @@ class Parser:
             if not self._accept(T.COMMA):
                 break
         end = self._expect(T.RBRACE, "'}' at the end of the struct")
-        return A.StructDecl(name.text, fields, start.span.to(end.span), name_span=name.span)
+        return A.StructDecl(name.text, fields, start.span.to(end.span), name_span=name.span, type_params=type_params)
 
     def _import(self, late: bool) -> None:
         """import "path.simi"; or import "path.simi" as name;"""
@@ -327,6 +330,7 @@ class Parser:
     def _enum(self) -> A.EnumDecl:
         start = self._expect(T.ENUM, "'enum'")
         name = self._expect(T.IDENT, "an enum name")
+        type_params = self._type_params() if self._at(T.LT) else []
         self._expect(T.LBRACE, "'{' after the enum name")
         variants: list[A.VariantDecl] = []
         while not self._at(T.RBRACE, T.EOF):
@@ -345,7 +349,7 @@ class Parser:
             if not self._accept(T.COMMA):
                 break
         end = self._expect(T.RBRACE, "'}' at the end of the enum")
-        return A.EnumDecl(name.text, variants, start.span.to(end.span), name_span=name.span)
+        return A.EnumDecl(name.text, variants, start.span.to(end.span), name_span=name.span, type_params=type_params)
 
     def _close_angle(self) -> None:
         """The '>' that ends a list of type parameters or arguments; a '>>' ending two lists is split."""
@@ -381,8 +385,12 @@ class Parser:
         return params
 
     def _type_args(self) -> tuple[list[Ty], list[Span]]:
-        """::<i64, *u8>, after a function's name in a call."""
+        """::<i64, *u8>, after a function's or type's name in an expression."""
         self._expect(T.COLONCOLON, "'::'")
+        return self._angle_types()
+
+    def _angle_types(self) -> tuple[list[Ty], list[Span]]:
+        """<i64, *u8>: a list of types in angle brackets."""
         self._expect(T.LT, "'<'")
         types: list[Ty] = []
         spans: list[Span] = []
@@ -693,16 +701,7 @@ class Parser:
                 member = self._expect(T.IDENT, f"a name from module '{tok.text}'")
                 if self._at(T.COLONCOLON) and self._peek().kind is T.LT:
                     targs, tspans = self._type_args()
-                    self._expect(T.LPAREN, "'(' after the type arguments")
-                    qualified_args = self._arguments()
-                    return A.Call(
-                        tok.span.to(self.prev.span),
-                        member.text,
-                        qualified_args,
-                        module=tok.text,
-                        type_args=targs,
-                        type_arg_spans=tspans,
-                    )
+                    return self._generic_use(tok, member, tok.text, targs, tspans)
                 if self._accept(T.LPAREN):
                     call_args = self._arguments()
                     return A.Call(tok.span.to(self.prev.span), member.text, call_args, module=tok.text)
@@ -730,11 +729,7 @@ class Parser:
                 return A.Name(tok.span.to(member.span), member.text, module=tok.text)
             case T.IDENT if self._at(T.COLONCOLON) and self._peek().kind is T.LT:
                 targs, tspans = self._type_args()
-                self._expect(T.LPAREN, "'(' after the type arguments")
-                generic_args = self._arguments()
-                return A.Call(
-                    tok.span.to(self.prev.span), tok.text, generic_args, type_args=targs, type_arg_spans=tspans
-                )
+                return self._generic_use(tok, tok, None, targs, tspans)
             case T.IDENT if self._at(T.COLONCOLON):
                 self._advance()
                 variant = self._expect(T.IDENT, "a variant name")
@@ -789,6 +784,51 @@ class Parser:
             f"expected an expression, found {tok.describe()}",
             tok.span,
             label="expected an expression",
+        )
+
+    def _generic_use(
+        self, start: Token, name: Token, module: str | None, targs: list[Ty], tspans: list[Span]
+    ) -> A.Expr:
+        """What follows `name::<types>`: a call, a struct literal, or `::Variant` of an enum."""
+        if self._accept(T.LPAREN):
+            call_args = self._arguments()
+            return A.Call(
+                start.span.to(self.prev.span),
+                name.text,
+                call_args,
+                module=module,
+                type_args=targs,
+                type_arg_spans=tspans,
+            )
+        if self._accept(T.COLONCOLON):
+            variant = self._expect(T.IDENT, "a variant name")
+            payload: list[A.Expr] = []
+            has_parens = self._accept(T.LPAREN) is not None
+            if has_parens:
+                payload = self._arguments()
+            return A.VariantExpr(
+                start.span.to(self.prev.span),
+                name.text,
+                variant.text,
+                payload,
+                has_parens,
+                enum_span=name.span,
+                variant_span=variant.span,
+                module=module,
+                type_args=targs,
+                type_arg_spans=tspans,
+            )
+        if self._at(T.LBRACE) and not self.no_struct and self._starts_struct_literal():
+            literal = self._struct_literal(name)
+            literal.module = module
+            literal.type_args, literal.type_arg_spans = targs, tspans
+            literal.span = start.span.to(literal.span)
+            return literal
+        self._fail(
+            "expected '(', '{' or '::Variant' after the type arguments",
+            self.tok.span,
+            label="expected a call, a struct literal or a variant",
+            help="write f::<T>(...), Pair::<A, B> { ... } or Option::<T>::None",
         )
 
     def _starts_struct_literal(self) -> bool:

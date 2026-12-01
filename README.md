@@ -353,8 +353,40 @@ once and shared, so there is no run-time cost and nothing is looked up dynamical
 Type arguments are inferred from the arguments; a literal that nothing else decides takes its usual
 default (`i32`, or `f64` for a float literal). When a parameter appears in no argument, write it:
 `highest::<i16>()`. A literal can't have the generic type itself, because its range depends on
-`T`; use `T::ZERO`, `T::ONE`, or convert a value with `as T`. Generic structs and enums,
-constraints you define yourself, and variadic functions are planned (see docs/design.md).
+`T`; use `T::ZERO`, `T::ONE`, or convert a value with `as T`.
+
+Structs and enums can be generic too, with the same constraints:
+
+```
+struct Pair<A, B> { first: A, second: B }
+
+enum Option<T> { Some(T), None }
+
+fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {
+    match o {
+        Option::Some(v) => { return v; }
+        Option::None => { return fallback; }
+    }
+}
+
+fn main() -> i32 {
+    let p: Pair<i32, f64> = Pair { first: 1, second: 2.5 };      // arguments from the declared type
+    let q = Pair { first: 1 as i32, second: 2.5 };               // ...or from the fields
+    let n: Option<i64> = Option::None;                           // ...or from what the value is wanted as
+    let m = Option::<u8>::Some(7);                               // ...or written out: Option::<u8>::None
+    return unwrap_or(Option::Some(3), 0);
+}
+```
+
+A type's arguments are worked out from the fields or payload, from the type the value is wanted
+as (a `let` with a declared type, a `return`, an assignment, a parameter), or written with `::<...>`,
+and the message for one nothing decides says what to write. Generic types nest
+(`Pair<Option<i32>, Pair<i32, i32>>`), can point to themselves (`struct Node<T> { value: T, next:
+*Node<T> }`), work across modules (`util::Pair<i32, i32>`, `util::Option::Some(3)`), and a pattern
+names the enum without arguments: `Option::Some(v)` matches an `Option<i32>`. Each distinct set of
+arguments is its own type (`Pair<i32, i32>` and `Pair<i64, i64>` don't mix), built once. Constraints
+written on a type's parameters (`struct Range<T: Ordered>`) are checked wherever the type is used.
+Constraints you define yourself, and variadic functions, are planned (see docs/design.md).
 
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 

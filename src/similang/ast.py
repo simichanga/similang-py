@@ -165,6 +165,8 @@ class StructLit(Expr):
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     decl: StructDecl | None = field(default=None, kw_only=True)
     module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::Name { ... }`
+    type_args: list[Ty] = field(default_factory=list, kw_only=True)  # Pair::<i32, f64> { ... }, as written
+    type_arg_spans: list[Span] = field(default_factory=list, kw_only=True)
 
 
 @dataclass(eq=False)
@@ -180,6 +182,8 @@ class VariantExpr(Expr):
     decl: EnumDecl | None = field(default=None, kw_only=True)
     module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::Enum::Variant`
     const_target: Type | None = field(default=None, kw_only=True)  # set when this is really `T::MAX` on a number type
+    type_args: list[Ty] = field(default_factory=list, kw_only=True)  # Option::<i32>::None, as written
+    type_arg_spans: list[Span] = field(default_factory=list, kw_only=True)
 
 
 @dataclass(eq=False)
@@ -401,6 +405,7 @@ class StructDecl(ItemInfo):
     fields: list[FieldDecl]
     span: Span
     name_span: Span = field(default=NO_SPAN, kw_only=True)
+    type_params: list[TypeParam] = field(default_factory=list, kw_only=True)  # struct Pair<A, B> { ... }
 
     def field(self, name: str) -> FieldDecl | None:
         return next((f for f in self.fields if f.name == name), None)
@@ -424,6 +429,7 @@ class EnumDecl(ItemInfo):
     variants: list[VariantDecl]
     span: Span
     name_span: Span = field(default=NO_SPAN, kw_only=True)
+    type_params: list[TypeParam] = field(default_factory=list, kw_only=True)  # enum Option<T> { ... }
 
     def variant(self, name: str) -> VariantDecl | None:
         return next((v for v in self.variants if v.name == name), None)
@@ -496,11 +502,19 @@ class Program:
 
     @property
     def structs(self) -> list[StructDecl]:
-        return [i for i in self.items if isinstance(i, StructDecl)]
+        return [i for i in self.items if isinstance(i, StructDecl) and not i.type_params]
 
     @property
     def enums(self) -> list[EnumDecl]:
-        return [i for i in self.items if isinstance(i, EnumDecl)]
+        return [i for i in self.items if isinstance(i, EnumDecl) and not i.type_params]
+
+    @property
+    def generic_structs(self) -> list[StructDecl]:
+        return [i for i in self.items if isinstance(i, StructDecl) and i.type_params]
+
+    @property
+    def generic_enums(self) -> list[EnumDecl]:
+        return [i for i in self.items if isinstance(i, EnumDecl) and i.type_params]
 
     @property
     def externs(self) -> list[ExternFn]:

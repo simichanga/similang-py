@@ -81,7 +81,7 @@ class StmtMixin(CheckerBase):
         if isinstance(stmt.declared, ArrayType):
             self._array_init(stmt.init, stmt.declared, stmt.name, stmt.type_span, is_global=False)
         else:
-            self._expr(stmt.init)
+            self._expr_hint(stmt.init, stmt.declared)
             because = (stmt.type_span, "expected due to this type") if stmt.type_span.line else None
             stmt.init = self._coerce(stmt.init, stmt.declared, f"variable '{stmt.name}'", because)
         name_span = known(stmt.name_span, stmt.span)
@@ -125,7 +125,17 @@ class StmtMixin(CheckerBase):
     def _pattern(self, pat: A.Pattern, decl: A.EnumDecl, covered: set[str], wildcard: bool) -> list[Ty]:
         """Check one variant pattern against the enum being matched; returns the payload types it binds."""
         assert pat.variant is not None
-        resolved = self._resolve(NamedType(pat.enum or "", pat.module), known(pat.enum_span, pat.span))
+        generic_match = self._pattern_enum_matches(pat, decl)
+        if generic_match is False:
+            self.error(
+                "E0234", f"pattern is for {pat.enum}, but the value being matched is a {show(decl.name)}", pat.span
+            ).primary(f"expected {show(decl.name)}::...")
+            return []
+        resolved = (
+            EnumType(decl.name)
+            if generic_match
+            else self._resolve(NamedType(pat.enum or "", pat.module), known(pat.enum_span, pat.span))
+        )
         if resolved is Type.ERROR:
             return []
         if not isinstance(resolved, EnumType) or resolved.name != decl.name:
@@ -179,7 +189,7 @@ class StmtMixin(CheckerBase):
 
     def _assign(self, stmt: A.Assign) -> None:
         target = self._place(stmt.target)
-        value_ty = self._expr(stmt.value)
+        value_ty = self._expr_hint(stmt.value, target if stmt.op == "=" and target is not Type.ERROR else None)
         if target is Type.ERROR or value_ty is Type.ERROR:
             return
         root = place_root(stmt.target)
@@ -223,7 +233,7 @@ class StmtMixin(CheckerBase):
                 if fn.ret_span.line:
                     diag.secondary(fn.ret_span, f"'{fn.name}' is declared to return {ret}")
             return
-        ty = self._expr(stmt.value)
+        ty = self._expr_hint(stmt.value, None if ret is Type.VOID else ret)
         if ret is Type.VOID:
             if ty is not Type.ERROR:
                 diag = self.error("E0206", f"'{fn.name}' returns void, so 'return' takes no value", stmt.value.span)

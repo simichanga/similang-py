@@ -96,13 +96,13 @@ class DeclMixin(CheckerBase):
         scope = self.type_scope.get(imp.target, {})
         key = scope.get(name)
         if key is None:
-            public = [n for n, k in scope.items() if (self.structs.get(k) or self.enums[k]).public]
+            public = [n for n, k in scope.items() if self._type_decl(k).public]
             diag = self.error("E0243", f"module '{alias}' has no type named '{name}'", span).primary("not found")
             near = similar_name(name, public)
             if near:
                 diag.suggest(span, near, f"did you mean '{alias}::{near}'?")
             return None
-        decl = self.structs.get(key) or self.enums[key]
+        decl = self._type_decl(key)
         if not decl.public:
             self.error("E0244", f"'{name}' is private to module '{alias}'", span).primary(
                 "not visible from here"
@@ -111,6 +111,9 @@ class DeclMixin(CheckerBase):
             )
             return None
         return key
+
+    def _type_decl(self, key: str) -> A.StructDecl | A.EnumDecl:
+        return self.structs.get(key) or self.enums.get(key) or self.generic_types[key]
 
     def _type_key(self, name: str) -> str | None:
         """The key of the struct or enum a name means in the module being checked, if it is one."""
@@ -134,9 +137,16 @@ class DeclMixin(CheckerBase):
             key = self._module_type_key(ty.module, ty.name, span)
             if key is None:
                 return Type.ERROR
-            return StructType(key) if key in self.structs else EnumType(key)
-        key = self._type_key(ty.name)
+        else:
+            key = self._type_key(ty.name)
         if key is not None:
+            if key in self.generic_types:
+                return self._generic_use_type(ty, key, span)
+            if ty.args:
+                self.error("E0252", f"'{ty.name}' isn't generic, so it takes no type arguments", span).primary(
+                    "type arguments here"
+                )
+                return Type.ERROR
             return StructType(key) if key in self.structs else EnumType(key)
         diag = self.error("E0227", f"unknown type '{ty.name}'", span).primary("not a type")
         near = similar_name(ty.name, [*self.type_scope[self.module], *TYPE_NAMES])
@@ -148,21 +158,24 @@ class DeclMixin(CheckerBase):
 
     @staticmethod
     def _type_decls(program: A.Program) -> list[A.StructDecl | A.EnumDecl]:
-        return [*program.structs, *program.enums]
+        return [*program.structs, *program.enums, *program.generic_structs, *program.generic_enums]
 
     def _declare_types(self, program: A.Program) -> None:
         for decl in self._type_decls(program):
             span = known(decl.name_span, decl.span)
             scope = self.type_scope[decl.module]
             if decl.name in scope:
-                earlier = self.structs.get(scope[decl.name]) or self.enums[scope[decl.name]]
+                taken = scope[decl.name]
+                earlier = self.structs.get(taken) or self.enums.get(taken) or self.generic_types[taken]
                 self.error("E0229", f"type '{show(decl.name)}' is already defined", span).primary(
                     "defined a second time"
                 ).secondary(known(earlier.name_span, earlier.span), "first defined here")
                 continue
             key = mangle(decl.module, decl.name)
             scope[decl.name] = key
-            if isinstance(decl, A.StructDecl):
+            if decl.type_params:
+                self.generic_types[key] = copy.deepcopy(decl)  # pristine: instances are built from this
+            elif isinstance(decl, A.StructDecl):
                 self.structs[key] = decl
             else:
                 self.enums[key] = decl
@@ -200,6 +213,7 @@ class DeclMixin(CheckerBase):
                         "E0229", f"struct '{show(decl.name)}' already has a field '{f.name}'", f.name_span
                     ).primary("defined a second time").secondary(seen[f.name].name_span, "first defined here")
                 seen.setdefault(f.name, f)
+        self._validate_generic_types()
         for decl in self._type_decls(program):
             known_decl = self.structs.get(decl.name) is decl or self.enums.get(decl.name) is decl
             if known_decl and self._contains(decl.name, decl.name, set()):

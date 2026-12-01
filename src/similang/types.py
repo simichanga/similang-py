@@ -155,9 +155,11 @@ class NamedType:
 
     name: str
     module: str | None = None
+    args: tuple[Ty, ...] = ()  # Pair<i32, f64>: the type arguments, for a generic struct or enum
 
     def __str__(self) -> str:
-        return self.name if self.module is None else f"{self.module}::{self.name}"
+        name = self.name if self.module is None else f"{self.module}::{self.name}"
+        return f"{name}<{', '.join(str(a) for a in self.args)}>" if self.args else name
 
     is_numeric = False
     is_literal = False
