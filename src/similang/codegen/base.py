@@ -15,12 +15,13 @@ from similang.codegen.consts import (
     llvm_type,
 )
 from similang.profile import AppliedProfile, BranchNode
-from similang.types import ArrayType, EnumType, StructType, Ty, Type
+from similang.types import ArrayType, EnumType, PointerType, StructType, Ty, Type
 
 
 class CodeGenBase:
     def __init__(self, module_name: str, triple: str = "", data_layout: str = "", options: Options | None = None):
-        self.module = ir.Module(name=module_name)
+        # a context of its own, so two programs with a `struct Node` can be built in one process
+        self.module = ir.Module(name=module_name, context=ir.Context())
         self.module.triple = triple
         self.module.data_layout = data_layout
         self.opts = options or Options()
@@ -40,18 +41,34 @@ class CodeGenBase:
 
     def _lltype(self, ty: Ty) -> ir.Type:
         """The LLVM type of a value: llvm_type() for the scalars, and the declared layout for a struct."""
-        if isinstance(ty, StructType):
+        if isinstance(ty, PointerType):
+            return ir.PointerType(self._lltype(ty.pointee))
+        if isinstance(ty, StructType | EnumType):
             if ty.name not in self._struct_types:
-                decl = self.struct_decls[ty.name]
-                self._struct_types[ty.name] = ir.LiteralStructType([self._lltype(f.ty) for f in decl.fields])
-            return self._struct_types[ty.name]
-        if isinstance(ty, EnumType):
-            if ty.name not in self._struct_types:
-                enum = self.enum_decls[ty.name]
-                payload = [self._lltype(t) for v in enum.variants for t in v.payload]
-                self._struct_types[ty.name] = ir.LiteralStructType([I32, *payload])  # the tag, then every payload
+                # named types, registered before their bodies are built, so a struct
+                # can hold a pointer to itself
+                named = self.module.context.get_identified_type(f"{ty.name}")
+                self._struct_types[ty.name] = named
+                if isinstance(ty, StructType):
+                    named.set_body(*[self._lltype(f.ty) for f in self.struct_decls[ty.name].fields])
+                else:
+                    payload = [self._lltype(t) for v in self.enum_decls[ty.name].variants for t in v.payload]
+                    named.set_body(I32, *payload)  # the tag, then every variant's values
             return self._struct_types[ty.name]
         return llvm_type(ty)
+
+    def _null_check(self, ptr: ir.Value, line: int) -> None:
+        """Stop with a message if `ptr` is null, unless the build turned the check off."""
+        if "null" in self.opts.disabled_checks:
+            return
+        b = self.b
+        bad_bb = b.append_basic_block("null.bad")
+        ok_bb = b.append_basic_block("null.ok")
+        self._cold_branch(b, b.icmp_unsigned("==", ptr, ir.Constant(ptr.type, None)), bad_bb, ok_bb)
+        b.position_at_end(bad_bb)
+        b.call(self._error("null", "runtime error: null pointer dereference on line %d\n", 1), [ir.Constant(I32, line)])
+        b.unreachable()
+        b.position_at_end(ok_bb)
 
     @property
     def b(self) -> ir.IRBuilder:
@@ -92,6 +109,8 @@ class CodeGenBase:
         def _field_value(self, e: A.FieldAccess) -> ir.Value: ...
         def _struct_literal(self, e: A.StructLit) -> ir.Value: ...
         def _variant_value(self, e: A.VariantExpr) -> ir.Value: ...
+        def _pointer_cast(self, v: ir.Value, src: Ty, dst: Ty) -> ir.Value: ...
+        def _is_stored(self, e: A.Expr) -> bool: ...
         def _match(self, stmt: A.Match) -> None: ...
         def _function(self, fn: A.Function) -> None: ...
         def _block(self, block: A.Block) -> None: ...

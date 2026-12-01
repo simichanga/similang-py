@@ -17,6 +17,7 @@ from similang.types import (
     ArrayType,
     EnumType,
     NamedType,
+    PointerType,
     StructType,
     Ty,
     Type,
@@ -55,6 +56,14 @@ class DeclMixin(CheckerBase):
 
     def _resolve(self, ty: Ty, span: Span) -> Ty:
         """A written type name made definite: the struct or enum it names, or Type.ERROR (after saying why)."""
+        if isinstance(ty, PointerType):
+            inner = self._resolve(ty.pointee, span)
+            if inner is Type.VOID:
+                self.error("E0219", "a pointer to void isn't a thing here", span).primary("*void").help(
+                    "use *u8 for a pointer to raw bytes"
+                )
+                return Type.ERROR
+            return Type.ERROR if inner is Type.ERROR else PointerType(inner)
         if not isinstance(ty, NamedType):
             return ty
         if ty.name in self.structs:
@@ -174,7 +183,7 @@ class DeclMixin(CheckerBase):
         elif isinstance(let.declared, ArrayType):
             self._array_init(let.init, let.declared, let.name, let.type_span, is_global=True)
         else:
-            if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit | A.TypeConst):
+            if not isinstance(let.init, A.IntLit | A.FloatLit | A.BoolLit | A.StrLit | A.TypeConst | A.NullLit):
                 self.error("E0217", "a global must be initialised with a literal", let.init.span).primary(
                     "not a literal"
                 ).help(

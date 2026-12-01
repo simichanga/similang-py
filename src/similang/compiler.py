@@ -44,6 +44,7 @@ class BuildOptions:
     pipeline: Pipeline | None = None  # tuned settings; its speed_level overrides opt_level
     instrument: bool = False
     native_entry: bool = False
+    disabled_checks: frozenset[str] = frozenset()  # safety checks to leave out, e.g. {"null"}
 
     @property
     def speed_level(self) -> int:
@@ -113,6 +114,7 @@ def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> B
         probes=build.probes,
         profile=applied,
         decisions=build.decisions,
+        disabled_checks=opts.disabled_checks,
     )
     module_ir = generate(comp.program, Path(comp.filename).stem, tm.triple, str(tm.target_data), cg_opts)
     module = llvm.parse_assembly(str(module_ir))

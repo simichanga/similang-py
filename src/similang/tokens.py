@@ -80,6 +80,7 @@ class T(Enum):
     AS = auto()
     STRUCT = auto()
     ENUM = auto()
+    NULL = auto()
     MATCH = auto()
 
     TYPE = auto()
@@ -104,6 +105,7 @@ KEYWORDS: dict[str, T] = {
     "as": T.AS,
     "struct": T.STRUCT,
     "enum": T.ENUM,
+    "null": T.NULL,
     "match": T.MATCH,
 }
 

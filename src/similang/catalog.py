@@ -201,6 +201,26 @@ values. A variant that carries nothing is written without parentheses:
 
 Every variant of the enum needs an arm, so that no case is forgotten when a variant is added.
 Add the missing arms, or finish with `_ => { ... }` to handle all the rest together.""",
+    "E0238": """Taking the address of something that has none.
+
+`&` needs a variable, an array element, a field or a dereferenced pointer:
+
+    let n: i32 = 5;
+    let p: *i32 = &n;           // fine
+    let q: *i32 = &(n + 1);     // error: the sum isn't stored anywhere
+
+An array is not a single value either; take the address of an element, `&a[0]`.""",
+    "E0239": """Dereferencing something that isn't a pointer.
+
+`*value` reads what a pointer points to, and only pointers (types written `*T`) can be
+dereferenced. To get a pointer to a variable use `&variable`.""",
+    "E0240": """A null that doesn't say which pointer it is.
+
+`null` is a pointer to nothing, and takes its type from where it is used:
+
+    let p: *i32 = null;
+    if p == null { ... }
+    let q: *u8 = null as *u8;""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

@@ -71,6 +71,7 @@ The types are:
 | arrays | `[T; N]`, for any integer, float or bool `T` |
 | structs | `struct Name { field: T, ... }`, declared at the top level |
 | enums | `enum Name { Variant(T, ...), Other }`, variants that can carry values |
+| pointers | `*T`, a raw address of a `T`, which can be `null` |
 
 `isize` and `usize` are pointer-sized, 64 bits on every target so far. A few
 spellings are aliases: `int` is `i32`, `float` is `f64`, `byte` is `u8` and
@@ -215,7 +216,38 @@ return values. Each enum value stores its tag and, for now, room for every varia
 values side by side (no overlapping yet), so a big enum costs the sum of its variants.
 `match` is a statement, not yet an expression, and matches only enums, not numbers.
 
-Nothing here is undefined behaviour:
+Pointers are raw, as in C: no ownership and no lifetimes, and they can be null.
+
+```
+fn swap(a: *i32, b: *i32) -> void {
+    let t: i32 = *a;
+    *a = *b;
+    *b = t;
+}
+
+struct Node { value: i32, next: *Node }       // a struct can point to itself
+
+fn main() -> i32 {
+    let x: i32 = 1;
+    let y: i32 = 2;
+    swap(&x, &y);                             // & takes the address of a variable,
+    return 0;                                 // an element (&a[2]) or a field (&p.y)
+}
+```
+
+`*p` reads or (on the left of `=`) writes what `p` points to; a field is reached through a
+pointer with `p.field`, and `p[i]` indexes raw memory from `p` with no length to check.
+Pointers of one type compare with `==` and `!=`, and `null` takes the pointer type it is
+used as. There is no pointer arithmetic: convert with `as usize` and back for that.
+`as` converts a pointer to another pointer type, or to and from a 64-bit integer, and a
+string literal to `*u8`. Taking the address of a local that outlives it is your problem;
+that check is not built yet.
+
+Every dereference checks for null and stops with the line number instead of crashing.
+That is the first of the named safety checks, on by default; `--disable-check null`
+leaves it out of the generated code entirely, for a program that has earned that.
+
+Nothing here is undefined behaviour in safe code:
 
 - Integer arithmetic wraps. `x / 0` and `x % 0` stop the program with
   `runtime error: division by zero on line N`. `INT_MIN / -1` wraps.
@@ -491,7 +523,7 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 ## Limitations
 
-- No pointers or heap memory, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
+- No references or heap allocation yet, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
 - Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
   library. There are no modules, generics or `extern` declarations.

@@ -53,6 +53,9 @@ def llvm_type(ty: Ty) -> ir.Type:
     return LLVM_TYPES[ty]
 
 
+# the safety checks a build can leave out; each is on unless named in Options.disabled_checks
+SAFETY_CHECKS = frozenset({"null"})
+
 MAIN_FUNCTION = "similang.main"
 START_FUNCTION = "similang.start"  # i32 (i32 argc, i32* argv): run main, flush stdio
 COUNTERS = "similang.counters"
@@ -77,3 +80,4 @@ class Options:
     probes: ProbeMap | None = None  # instrument for profiling
     profile: AppliedProfile | None = None
     decisions: Decisions = field(default_factory=Decisions)
+    disabled_checks: frozenset[str] = frozenset()  # safety checks left out of the generated code

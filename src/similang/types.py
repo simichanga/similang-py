@@ -24,6 +24,8 @@ class Type(Enum):
     # become any integer type, and any float type; `2.5` any float type.
     INT_LIT = "{integer}"
     FLOAT_LIT = "{float}"
+    # `null`, until the context says which pointer type it is
+    NULL_LIT = "{null}"
     # given to expressions that already produced an error, so one mistake
     # doesn't cascade into a page of follow-on diagnostics
     ERROR = "<error>"
@@ -81,7 +83,7 @@ STORABLE = INTEGERS | FLOATS | {Type.BOOL}
 ELEMENT_TYPES = tuple(sorted(STORABLE, key=lambda t: t.value))
 
 # every spelling the source may use for a type (the aliases are the last four)
-TYPE_NAMES = frozenset(t.value for t in Type if t not in (Type.INT_LIT, Type.FLOAT_LIT, Type.ERROR)) | {
+TYPE_NAMES = frozenset(t.value for t in Type if t not in (Type.INT_LIT, Type.FLOAT_LIT, Type.NULL_LIT, Type.ERROR)) | {
     "int",
     "float",
     "byte",
@@ -157,7 +159,20 @@ class NamedType:
     is_literal = False
 
 
-Ty = Type | ArrayType | StructType | EnumType | NamedType
+@dataclass(frozen=True)
+class PointerType:
+    """*T: the address of a T. Raw, like C's: no ownership, and it can be null."""
+
+    pointee: Ty
+
+    def __str__(self) -> str:
+        return f"*{self.pointee}"
+
+    is_numeric = False
+    is_literal = False
+
+
+Ty = Type | ArrayType | StructType | EnumType | NamedType | PointerType
 
 INT_MIN = -(2**31)
 INT_MAX = 2**31 - 1

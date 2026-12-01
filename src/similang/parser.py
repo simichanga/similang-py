@@ -18,7 +18,7 @@ from typing import NoReturn
 from similang import ast as A
 from similang.diagnostics import Diagnostics, Span
 from similang.tokens import T, Token
-from similang.types import ArrayType, NamedType, Ty, Type, type_from_name
+from similang.types import ArrayType, NamedType, PointerType, Ty, Type, type_from_name
 
 # binding power of each infix operator; higher binds tighter
 INFIX: dict[T, int] = {
@@ -188,6 +188,8 @@ class Parser:
 
     def _type(self) -> Ty:
         """int | float | bool | str | void | [T; N] | [T] (parameters only)."""
+        if self._accept(T.STAR):
+            return PointerType(self._type())
         if self._accept(T.LBRACKET):
             elem_tok = self._expect(T.TYPE, "an element type")
             length = None
@@ -396,9 +398,9 @@ class Parser:
         expr = self._expression()
         if self.tok.kind in ASSIGN_OPS:
             op_tok = self._advance()
-            if not isinstance(expr, A.Name | A.Index | A.FieldAccess):
+            if not isinstance(expr, A.Name | A.Index | A.FieldAccess | A.Deref):
                 self._fail(
-                    "left side of an assignment must be a variable, an array element or a field",
+                    "left side of an assignment must be a variable, an array element, a field or a *pointer",
                     expr.span,
                     code="E0102",
                     label="can't assign to this",
@@ -439,7 +441,7 @@ class Parser:
             if self._at(T.AS) and min_power < AS_POWER:
                 self._advance()
                 target, target_span = self._type_and_span()
-                if not isinstance(target, Type):
+                if isinstance(target, ArrayType):
                     self._fail("can't convert to an array type", target_span, code="E0104", label="not a scalar type")
                 left = A.Cast(left.span.to(target_span), target, left)
                 continue
@@ -463,6 +465,11 @@ class Parser:
                 return self._postfix(A.IntLit(span, -num.value))
             assert isinstance(num.value, float)
             return self._postfix(A.FloatLit(span, -num.value))
+        if tok.kind in (T.STAR, T.AMP):
+            self._advance()
+            operand = self._expression(PREFIX_POWER)
+            node = A.Deref if tok.kind is T.STAR else A.AddrOf
+            return node(tok.span.to(operand.span), operand, op_span=tok.span)
         if tok.kind in (T.MINUS, T.BANG, T.TILDE):
             self._advance()
             operand = self._expression(PREFIX_POWER)
@@ -499,7 +506,7 @@ class Parser:
                 close = self._expect(T.RBRACKET, "']'")
                 expr = A.Index(expr.span.to(close.span), expr, index)
                 continue
-            if not isinstance(expr, A.Name | A.Index | A.FieldAccess):
+            if not isinstance(expr, A.Name | A.Index | A.FieldAccess | A.Deref):
                 self._fail(
                     f"'{op.text}' needs a variable, an array element or a field",
                     expr.span.to(op.span),
@@ -522,6 +529,8 @@ class Parser:
             case T.STRING:
                 assert isinstance(tok.value, str)
                 return A.StrLit(tok.span, tok.value)
+            case T.NULL:
+                return A.NullLit(tok.span)
             case T.TRUE | T.FALSE:
                 return A.BoolLit(tok.span, tok.kind is T.TRUE)
             case T.IDENT if self._at(T.COLONCOLON):

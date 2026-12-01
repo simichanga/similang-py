@@ -65,6 +65,11 @@ become the reference its tests are checked against.
 
 ## Safety checker
 
+Status: the `null` check is built (every pointer dereference, with a run-time message and
+line number; `--disable-check null` removes it from the IR, and a test proves that).
+Bounds checks on arrays are always on and not yet switchable; `overflow`, `uninit` and
+`borrow` are not built.
+
 A separate pass with named checks: `bounds`, `null`, `overflow`, `uninit`,
 `borrow`. All are on by default. Each can be turned off per function or block
 with an attribute, or for a whole build with a flag, because runtime checks can

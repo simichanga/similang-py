@@ -13,6 +13,7 @@ from typing import Any
 
 from similang import __version__
 from similang.catalog import explain
+from similang.codegen.consts import SAFETY_CHECKS
 from similang.compiler import (
     BuildOptions,
     Compilation,
@@ -81,11 +82,23 @@ def _parser() -> argparse.ArgumentParser:
         )
         cmd.add_argument("--config", type=Path, help="use pipeline settings found by 'similang tune'")
 
+    def add_checks(cmd: argparse.ArgumentParser) -> None:
+        cmd.add_argument(
+            "--disable-check",
+            action="append",
+            choices=sorted(SAFETY_CHECKS),
+            default=[],
+            metavar="CHECK",
+            help="leave a safety check out of the generated code (null); checks are on by default",
+        )
+
     run = add("run", "compile in memory and run")
     add_pgo(run)
+    add_checks(run)
 
     build = add("build", "compile to a native executable")
     add_pgo(build)
+    add_checks(build)
     build.add_argument("-o", dest="output", type=Path, help="output path")
     build.add_argument("--emit", choices=("exe", "obj", "asm", "llvm"), default="exe", help="what to write")
 
@@ -124,7 +137,7 @@ def _split_program_args(argv: list[str]) -> tuple[list[str], list[int]]:
 
 
 def _build_options(args: argparse.Namespace, comp: Compilation) -> BuildOptions:
-    opts = BuildOptions(opt_level=args.opt)
+    opts = BuildOptions(opt_level=args.opt, disabled_checks=frozenset(getattr(args, "disable_check", None) or ()))
     if getattr(args, "config", None):
         try:
             opts.objective, opts.pipeline = load_config(args.config)

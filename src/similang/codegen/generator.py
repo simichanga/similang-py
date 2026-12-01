@@ -11,7 +11,6 @@ from similang.codegen.consts import (
     COUNTERS,
     I64,
     MAIN_FUNCTION,
-    llvm_type,
 )
 from similang.codegen.entry import EntryMixin
 from similang.codegen.exprs import ExprMixin
@@ -36,7 +35,7 @@ class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, Runtim
                 self.values[let.sym] = self._global_array(let)
             else:
                 self.values[let.sym] = self._internal_global(
-                    let.name, llvm_type(let.declared), self._constant(let.init)
+                    let.name, self._lltype(let.declared), self._constant(let.init)
                 )
 
         for fn in program.functions:

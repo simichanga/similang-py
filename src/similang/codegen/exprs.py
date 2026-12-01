@@ -25,7 +25,7 @@ from similang.codegen.consts import (
     ArrayStorage,
     llvm_type,
 )
-from similang.types import ArrayType, EnumType, StructType, Ty, Type, int_range
+from similang.types import ArrayType, EnumType, PointerType, StructType, Ty, Type, int_range
 
 F32_MAX = 3.4028234663852886e38
 F32_EPSILON = 2.0**-23
@@ -77,6 +77,8 @@ class ExprMixin(CodeGenBase):
                 return self._string(e.value)
             case A.TypeConst():
                 return type_constant(e.target, e.name)
+            case A.NullLit():
+                return ir.Constant(self._lltype(e.ty), None)
         raise AssertionError(f"not a constant: {e!r}")
 
     def _string(self, text: str) -> ir.Constant:
@@ -108,6 +110,13 @@ class ExprMixin(CodeGenBase):
                 return self._struct_literal(e)
             case A.VariantExpr():
                 return self._variant_value(e)
+            case A.NullLit():
+                return ir.Constant(self._lltype(e.ty), None)
+            case A.AddrOf():
+                assert isinstance(e.operand, A.Name | A.Index | A.FieldAccess | A.Deref)
+                return self._place_ptr(e.operand)
+            case A.Deref():
+                return self.b.load(self._place_ptr(e))
             case A.Unary():
                 v = self._expr(e.operand)
                 if e.op in ("!", "~"):
@@ -119,7 +128,6 @@ class ExprMixin(CodeGenBase):
             case A.Call():
                 return self._call(e)
             case A.Cast():
-                assert isinstance(e.operand.ty, Type)
                 return self._cast(self._expr(e.operand), e.operand.ty, e.target)
             case A.IncDec():
                 ty = e.ty
@@ -134,13 +142,18 @@ class ExprMixin(CodeGenBase):
 
     def _field_value(self, e: A.FieldAccess) -> ir.Value:
         """Read a field: straight from memory if the struct is a variable, else out of the value."""
-        obj = e.obj
-        while isinstance(obj, A.FieldAccess):
-            obj = obj.obj
-        if isinstance(obj, A.Name):
+        if self._is_stored(e):
             return self.b.load(self._place_ptr(e))
         assert isinstance(e.obj.ty, StructType)
         return self.b.extract_value(self._expr(e.obj), self.struct_decls[e.obj.ty.name].index(e.name))
+
+    def _is_stored(self, e: A.Expr) -> bool:
+        """Does `e` live in memory (a variable, an element, a pointee), as opposed to being a temporary value?"""
+        while isinstance(e, A.FieldAccess):
+            if isinstance(e.obj.ty, PointerType):
+                return True
+            e = e.obj
+        return isinstance(e, A.Name | A.Index | A.Deref)
 
     def _struct_literal(self, e: A.StructLit) -> ir.Value:
         assert e.decl is not None
@@ -166,6 +179,8 @@ class ExprMixin(CodeGenBase):
             return self._logical(e)
         lhs, rhs = self._expr(e.left), self._expr(e.right)
         operand_ty = e.left.ty
+        if isinstance(operand_ty, PointerType):  # only == and != get this far
+            return self.b.icmp_unsigned(e.op, lhs, rhs)
         assert isinstance(operand_ty, Type)
         if e.op in INT_CMP:
             if operand_ty.is_float:
@@ -378,8 +393,19 @@ class ExprMixin(CodeGenBase):
                 return b.load(b.gep(b.load(self._argv), [index]))
         raise AssertionError(f"unhandled builtin {e.callee}")
 
-    def _cast(self, v: ir.Value, src: Type, dst: Type) -> ir.Value:
+    def _pointer_cast(self, v: ir.Value, src: Ty, dst: Ty) -> ir.Value:
+        """Pointer to pointer is a reinterpretation; to and from a 64-bit integer is the address itself."""
+        dst_ll = self._lltype(dst)
+        if isinstance(dst, PointerType):
+            if isinstance(src, PointerType) or src is Type.STR:
+                return self.b.bitcast(v, dst_ll)
+            return self.b.inttoptr(v, dst_ll)
+        return self.b.ptrtoint(v, dst_ll)
+
+    def _cast(self, v: ir.Value, src: Ty, dst: Ty) -> ir.Value:
         b = self.b
+        if not (isinstance(src, Type) and isinstance(dst, Type)):
+            return self._pointer_cast(v, src, dst)
         if src is dst:
             return v
         dst_ll = llvm_type(dst)

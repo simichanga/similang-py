@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import UNTIL_EOL, Diagnostic, Span
-from similang.sema.base import CheckerBase, known, place_root
+from similang.sema.base import CheckerBase, known
 from similang.sema.format import check_printf
 from similang.sema.names import similar_name
 from similang.sema.printing import check_print
@@ -19,6 +19,7 @@ from similang.types import (
     ArrayType,
     EnumType,
     NamedType,
+    PointerType,
     StructType,
     Ty,
     Type,
@@ -95,6 +96,11 @@ class ExprMixin(CheckerBase):
             self._apply(expr, DEFAULT_INT)
         elif expr.ty is Type.FLOAT_LIT:
             self._apply(expr, DEFAULT_FLOAT)
+        elif expr.ty is Type.NULL_LIT:
+            self.error("E0240", "can't tell which pointer type this null is", expr.span).primary(
+                "null needs a pointer type"
+            ).help("give it a type from its context, e.g. `let p: *i32 = null;` or `null as *i32`")
+            expr.ty = Type.ERROR
         return expr.ty
 
     def _value(self, e: A.Expr) -> Ty:
@@ -104,6 +110,9 @@ class ExprMixin(CheckerBase):
 
     def _coerce(self, expr: A.Expr, target: Ty, what: str, because: tuple[Span, str] | None = None) -> A.Expr:
         if expr.ty == target or Type.ERROR in (expr.ty, target):
+            return expr
+        if expr.ty is Type.NULL_LIT and isinstance(target, PointerType):
+            expr.ty = target  # null takes the pointer type it is used as
             return expr
         if isinstance(expr.ty, Type) and expr.ty.is_literal and isinstance(target, Type) and self._settle(expr, target):
             return expr
@@ -166,10 +175,12 @@ class ExprMixin(CheckerBase):
         if isinstance(place, A.Index):
             place.ty = self._index(place)
             return place.ty
+        if isinstance(place, A.Deref):
+            place.ty = self._deref(place)
+            return place.ty
         if isinstance(place, A.FieldAccess):
             place.ty = self._field(place)
-            root = place_root(place)
-            if place.ty is not Type.ERROR and root is None:
+            if place.ty is not Type.ERROR and not self._addressable(place):
                 self.error("E0233", "can't assign to a field of a temporary value", place.span).primary(
                     "this value isn't stored anywhere"
                 ).help("store the value in a variable first, then assign to its field")
@@ -183,10 +194,71 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         return ty
 
+    @staticmethod
+    def _addressable(e: A.Expr) -> bool:
+        """Is `e` stored somewhere (so it can be assigned to or have its address taken)?"""
+        while isinstance(e, A.FieldAccess):
+            if isinstance(e.obj.ty, PointerType):
+                return True  # the field lives in whatever the pointer points to
+            e = e.obj
+        return isinstance(e, A.Name | A.Index | A.Deref)
+
+    def _addr_of(self, e: A.AddrOf) -> Ty:
+        operand = e.operand
+        if isinstance(operand, A.Name):
+            ty = self._variable(operand)
+            if isinstance(ty, ArrayType):
+                self.error("E0238", f"can't take the address of the whole array '{operand.name}'", e.span).primary(
+                    "an array isn't a single value"
+                ).help(f"take the address of an element: &{operand.name}[0]")
+                return Type.ERROR
+        elif isinstance(operand, A.Index | A.FieldAccess | A.Deref):
+            ty = self._place(operand)
+        else:
+            self._expr(operand)
+            self.error("E0238", "can't take the address of a value that isn't stored anywhere", e.span).primary(
+                "no address"
+            ).help("store it in a variable first, then take the variable's address")
+            return Type.ERROR
+        return Type.ERROR if ty is Type.ERROR else PointerType(ty)
+
+    def _deref(self, e: A.Deref) -> Ty:
+        ty = self._expr(e.operand)
+        if ty is Type.ERROR:
+            return Type.ERROR
+        if not isinstance(ty, PointerType):
+            diag = self.error("E0239", f"can't dereference {ty}: it isn't a pointer", known(e.op_span, e.span))
+            diag.primary("only a pointer can be dereferenced").secondary(e.operand.span, str(ty))
+            if ty is Type.NULL_LIT:
+                diag.help("null points to nothing; give it a pointer type first")
+            return Type.ERROR
+        return ty.pointee
+
+    def _pointer_operands(self, e: A.Binary, lt: Ty, rt: Ty) -> Ty:
+        """== and != on pointers (and null); nothing else is allowed on them."""
+        if e.op in EQUALITY:
+            if isinstance(lt, PointerType) and lt == rt:
+                return Type.BOOL
+            if isinstance(lt, PointerType) and rt is Type.NULL_LIT:
+                e.right.ty = lt
+                return Type.BOOL
+            if isinstance(rt, PointerType) and lt is Type.NULL_LIT:
+                e.left.ty = rt
+                return Type.BOOL
+        diag = self.error("E0203", f"can't apply '{e.op}' to {lt} and {rt}", known(e.op_span, e.span))
+        diag.primary(f"no '{e.op}' for {lt} and {rt}").secondary(e.left.span, str(lt)).secondary(e.right.span, str(rt))
+        if e.op in EQUALITY:
+            diag.help("pointers of the same type can be compared; convert one with `as` if the types differ")
+        else:
+            diag.help("pointers can only be compared with == and !=; convert with `as usize` for anything else")
+        return Type.ERROR
+
     def _field(self, e: A.FieldAccess) -> Ty:
         obj = self._expr(e.obj)
         if obj is Type.ERROR:
             return Type.ERROR
+        if isinstance(obj, PointerType) and isinstance(obj.pointee, StructType):
+            obj = obj.pointee  # a field through a pointer reads the struct it points to
         if not isinstance(obj, StructType):
             self.error("E0232", f"{obj} has no fields", e.name_span).primary(f"'{e.name}' isn't a field").secondary(
                 e.obj.span, f"this is {obj}"
@@ -289,6 +361,12 @@ class ExprMixin(CheckerBase):
         idx = self._value(e.index)
         if arr is Type.ERROR:
             return Type.ERROR
+        if isinstance(arr, PointerType):  # raw indexing: no length to check against
+            if idx is not Type.ERROR and not (isinstance(idx, Type) and idx.is_integer):
+                self.error("E0216", f"an index must be an integer, found {idx}", e.index.span).primary(
+                    f"expected an integer, found {idx}"
+                ).help("convert it with `as usize` or `as i32`")
+            return arr.pointee
         if not isinstance(arr, ArrayType):
             self.error("E0216", f"'{e.array.name}' is not an array (its type is {arr})", e.span).primary(
                 f"'{e.array.name}' has type {arr}"
@@ -356,6 +434,12 @@ class ExprMixin(CheckerBase):
                 return self._struct_lit(e)
             case A.VariantExpr():
                 return self._variant(e)
+            case A.NullLit():
+                return Type.NULL_LIT
+            case A.AddrOf():
+                return self._addr_of(e)
+            case A.Deref():
+                return self._deref(e)
             case A.TypeConst():
                 return self._type_const(e)
             case A.ArrayLit() | A.ArrayRepeat():
@@ -394,6 +478,8 @@ class ExprMixin(CheckerBase):
         if Type.ERROR in (lt, rt):
             return Type.ERROR
         op = e.op
+        if isinstance(lt, PointerType) or isinstance(rt, PointerType) or Type.NULL_LIT in (lt, rt):
+            return self._pointer_operands(e, lt, rt)
 
         if op in BITWISE | SHIFT:
             ty = self._bitwise(e, lt, rt)
@@ -522,20 +608,41 @@ class ExprMixin(CheckerBase):
 
     def _cast(self, e: A.Cast) -> Ty:
         ty = self._expr(e.operand)
+        target = self._resolve(e.target, e.span)
+        e.target = target
+        if target is Type.ERROR:
+            return Type.ERROR
+        if ty is Type.NULL_LIT and isinstance(target, PointerType):
+            e.operand.ty = target
+            return target
         if isinstance(ty, Type) and ty.is_literal:
             # a literal being converted takes the target's type when it can, as in
             # Rust: `5000000000 as i64` works and `300 as u8` is out of range
-            if not (e.target in STORABLE and self._settle(e.operand, e.target)):
+            if not (target in STORABLE and self._settle(e.operand, target)):
                 self._default(e.operand)
             ty = e.operand.ty
         if ty is Type.ERROR:
             return Type.ERROR
-        if e.target not in STORABLE or ty not in STORABLE:
-            self.error("E0212", f"can't convert {ty} to {e.target}", e.span).primary(
-                f"no conversion from {ty} to {e.target}"
-            ).help("numbers and bools convert into one another; strings and arrays don't convert")
+        if not self._castable(ty, target):
+            self.error("E0212", f"can't convert {ty} to {target}", e.span).primary(
+                f"no conversion from {ty} to {target}"
+            ).help(
+                "numbers and bools convert into one another, pointers into other pointers and 64-bit integers; "
+                "strings (only as *u8), arrays, structs and enums don't convert"
+            )
             return Type.ERROR
-        return e.target
+        return target
+
+    @staticmethod
+    def _castable(src: Ty, dst: Ty) -> bool:
+        if src in STORABLE and dst in STORABLE:
+            return True
+        wide = (Type.I64, Type.U64, Type.ISIZE, Type.USIZE)
+        if isinstance(src, PointerType):
+            return isinstance(dst, PointerType) or dst in wide
+        if isinstance(dst, PointerType):
+            return src in wide or (src is Type.STR and dst == PointerType(Type.U8))
+        return False
 
     def _call(self, e: A.Call) -> Ty:
         sym = self.scopes.lookup(e.callee)

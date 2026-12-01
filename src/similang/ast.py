@@ -98,7 +98,7 @@ class Call(Expr):
 
 @dataclass(eq=False)
 class Cast(Expr):
-    target: Type
+    target: Ty
     operand: Expr
     implicit: bool = False
 
@@ -166,7 +166,28 @@ class VariantExpr(Expr):
     decl: EnumDecl | None = field(default=None, kw_only=True)
 
 
-Place = Name | Index | FieldAccess  # what can be assigned to
+@dataclass(eq=False)
+class NullLit(Expr):
+    """null: a pointer to nothing; takes its pointer type from the context."""
+
+
+@dataclass(eq=False)
+class AddrOf(Expr):
+    """&place: a pointer to a variable, an array element or a field."""
+
+    operand: Expr
+    op_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+@dataclass(eq=False)
+class Deref(Expr):
+    """*pointer: the value it points to, or (on the left of =) the place it points to."""
+
+    operand: Expr
+    op_span: Span = field(default=NO_SPAN, kw_only=True)
+
+
+Place = Name | Index | FieldAccess | Deref  # what can be assigned to
 
 
 @dataclass(eq=False)

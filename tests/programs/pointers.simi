@@ -1,0 +1,56 @@
+// Pointers: address-of, dereference, null, pointers inside structs, raw indexing.
+struct Node {
+    value: i32,
+    next: *Node,
+}
+
+fn push_front(head: **Node, node: *Node) -> void {
+    node.next = *head;
+    *head = node;
+}
+
+fn length(list: *Node) -> i32 {
+    let n: i32 = 0;
+    let cur: *Node = list;
+    while cur != null {
+        n++;
+        cur = cur.next;
+    }
+    return n;
+}
+
+fn reverse(list: *Node) -> *Node {
+    let prev: *Node = null;
+    let cur: *Node = list;
+    while cur != null {
+        let following: *Node = cur.next;
+        cur.next = prev;
+        prev = cur;
+        cur = following;
+    }
+    return prev;
+}
+
+fn print_list(list: *Node) -> void {
+    let cur: *Node = list;
+    while cur != null {
+        print("{} ", cur.value);
+        cur = cur.next;
+    }
+    println("");
+}
+
+fn main() -> i32 {
+    let a: Node = Node { value: 1, next: null };
+    let b: Node = Node { value: 2, next: null };
+    let c: Node = Node { value: 3, next: null };
+    let head: *Node = null;
+    push_front(&head, &a);
+    push_front(&head, &b);
+    push_front(&head, &c);
+    print_list(head);
+    println("length {}", length(head));
+    head = reverse(head);
+    print_list(head);
+    return 0;
+}

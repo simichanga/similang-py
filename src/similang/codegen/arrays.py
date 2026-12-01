@@ -14,7 +14,7 @@ from similang.codegen.consts import (
     ArrayStorage,
     llvm_type,
 )
-from similang.types import ArrayType, StructType, Ty, Type
+from similang.types import ArrayType, PointerType, StructType, Ty, Type
 
 
 class ArrayMixin(CodeGenBase):
@@ -77,11 +77,16 @@ class ArrayMixin(CodeGenBase):
         """Address of a[i], after checking i against the length."""
         assert ix.array.sym is not None
         storage = self.values[ix.array.sym]
-        assert isinstance(storage, ArrayStorage)
         index_ty = ix.index.ty
         assert isinstance(index_ty, Type) and index_ty.is_integer
         b = self.b
         index = self._expr(ix.index)
+        if not isinstance(storage, ArrayStorage):  # a pointer variable: raw indexing, nothing to check against
+            base = b.load(storage)
+            self._null_check(base, ix.span.line)
+            if index_ty.bits < 64:
+                index = b.sext(index, I64) if index_ty.is_signed else b.zext(index, I64)
+            return b.gep(base, [index], inbounds=True)
         # widen to 64 bits by the index type's signedness, so a negative index
         # becomes a huge unsigned number and fails the same check
         if index_ty.bits < 64:
@@ -101,10 +106,20 @@ class ArrayMixin(CodeGenBase):
     def _place_ptr(self, place: A.Place) -> ir.Value:
         if isinstance(place, A.Index):
             return self._element_ptr(place)
+        if isinstance(place, A.Deref):
+            pointer = self._expr(place.operand)
+            self._null_check(pointer, place.span.line)
+            return pointer
         if isinstance(place, A.FieldAccess):
-            assert isinstance(place.obj.ty, StructType) and isinstance(place.obj, A.Name | A.FieldAccess)
-            base = self._place_ptr(place.obj)
-            index = self.struct_decls[place.obj.ty.name].index(place.name)
+            obj_ty = place.obj.ty
+            if isinstance(obj_ty, PointerType):  # a field through a pointer
+                base = self._expr(place.obj)
+                self._null_check(base, place.span.line)
+                obj_ty = obj_ty.pointee
+            else:
+                base = self._place_ptr(place.obj)  # type: ignore[arg-type]
+            assert isinstance(obj_ty, StructType)
+            index = self.struct_decls[obj_ty.name].index(place.name)
             return self.b.gep(base, [ir.Constant(I32, 0), ir.Constant(I32, index)], inbounds=True)
         assert place.sym is not None
         return self._slot(place.sym)
