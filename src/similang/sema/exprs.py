@@ -19,6 +19,7 @@ from similang.types import (
     ArrayType,
     EnumType,
     NamedType,
+    ParamType,
     PointerType,
     StructType,
     Ty,
@@ -27,8 +28,8 @@ from similang.types import (
     int_range,
 )
 
-INT_CONSTANTS = ("MIN", "MAX", "BITS")
-FLOAT_CONSTANTS = ("MIN", "MAX", "EPSILON", "MIN_POSITIVE", "INFINITY", "NEG_INFINITY", "NAN")
+INT_CONSTANTS = ("MIN", "MAX", "BITS", "ZERO", "ONE")
+FLOAT_CONSTANTS = ("MIN", "MAX", "EPSILON", "MIN_POSITIVE", "INFINITY", "NEG_INFINITY", "NAN", "ZERO", "ONE")
 ARITHMETIC = {"+", "-", "*", "/", "%"}
 BITWISE = {"&", "|", "^"}
 SHIFT = {"<<", ">>"}
@@ -128,6 +129,12 @@ class ExprMixin(CheckerBase):
     @staticmethod
     def _conversion_help(diag: Diagnostic, expr: A.Expr, target: Ty) -> None:
         found = expr.ty
+        if isinstance(target, ParamType) and isinstance(found, Type) and found.is_literal:
+            diag.help(
+                f"a literal can't have the generic type {target}, since its range isn't known; "
+                f"use {target}::ZERO or {target}::ONE, or convert a value with `as {target}`"
+            )
+            return
         if not isinstance(found, Type) or not isinstance(target, Type):
             return
         if found is Type.FLOAT_LIT and target.is_integer:
@@ -362,6 +369,8 @@ class ExprMixin(CheckerBase):
     def _variant(self, e: A.VariantExpr) -> Ty:
         for arg in e.args:
             self._expr(arg)
+        if e.module is None and e.enum in self.type_args:
+            return self._type_param_const(e)
         resolved = self._resolve(NamedType(e.enum, e.module), known(e.enum_span, e.span))
         decl = self.enums.get(resolved.name) if isinstance(resolved, EnumType) else None
         if decl is None:
@@ -468,6 +477,8 @@ class ExprMixin(CheckerBase):
                 return self._cast(e)
             case A.IncDec():
                 ty = self._place(e.target)
+                if isinstance(ty, ParamType):
+                    return ty if self._require(ty.name, "arith", e.span, f"'{e.op}'") else Type.ERROR
                 if ty is not Type.ERROR and not (isinstance(ty, Type) and (ty.is_integer or ty.is_float)):
                     self.error("E0203", f"'{e.op}' needs a number variable, found {ty}", e.span).primary(
                         f"this is a {ty}"
@@ -503,6 +514,8 @@ class ExprMixin(CheckerBase):
         ty = self._expr(e.operand)
         if ty is Type.ERROR:
             return ty
+        if isinstance(ty, ParamType):
+            return self._generic_unary(e, ty)
         if e.op == "-" and isinstance(ty, Type) and ty.is_numeric:
             if ty.is_integer and not ty.is_signed:
                 diag = self.error("E0203", f"can't negate an unsigned {ty} value", known(e.op_span, e.span))
@@ -530,6 +543,8 @@ class ExprMixin(CheckerBase):
         op = e.op
         if isinstance(lt, PointerType) or isinstance(rt, PointerType) or Type.NULL_LIT in (lt, rt):
             return self._pointer_operands(e, lt, rt)
+        if isinstance(lt, ParamType) or isinstance(rt, ParamType):
+            return self._generic_binary(e, lt, rt)
 
         if op in BITWISE | SHIFT:
             ty = self._bitwise(e, lt, rt)
@@ -626,6 +641,8 @@ class ExprMixin(CheckerBase):
         a, b = e.args
         if a.ty is Type.ERROR or b.ty is Type.ERROR:
             return Type.ERROR
+        if isinstance(a.ty, ParamType) and a.ty == b.ty:
+            return a.ty if self._require(a.ty.name, "ord", e.span, f"'{e.callee}'") else Type.ERROR
         common = None
         if isinstance(a.ty, Type) and isinstance(b.ty, Type) and a.ty.is_numeric and b.ty.is_numeric:
             common = self._unify(a, b, a.ty, b.ty)
@@ -662,6 +679,8 @@ class ExprMixin(CheckerBase):
         e.target = target
         if target is Type.ERROR:
             return Type.ERROR
+        if isinstance(ty, ParamType) or isinstance(target, ParamType):
+            return self._generic_cast(e, ty, target)
         if ty is Type.NULL_LIT and isinstance(target, PointerType):
             e.operand.ty = target
             return target
@@ -738,8 +757,14 @@ class ExprMixin(CheckerBase):
                 "not a function"
             ).secondary(sym.span, f"'{e.callee}' is declared here")
             return Type.ERROR
-        e.sym = sym
+        if sym.generic is not None:
+            return self._call_generic(e, sym)
         shown = e.callee if e.module is None else f"{e.module}::{e.callee}"
+        if e.type_args:
+            self.error("E0252", f"'{shown}' isn't generic, so it takes no type arguments", e.span).primary(
+                "type arguments here"
+            ).secondary(sym.span, f"'{shown}' is declared here without type parameters")
+        e.sym = sym
         e.callee = sym.name  # the program-wide name, which is what the rest of the compiler keys on
         if len(e.args) != len(sym.params):
             diag = self.error(

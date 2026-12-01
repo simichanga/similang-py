@@ -1,0 +1,64 @@
+// Generic functions with constraints: one definition, an instance per type.
+struct Point { x: i32, y: i32 }
+
+fn largest<T: Ordered>(a: T, b: T) -> T {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn clamp<T: Ordered>(x: T, lo: T, hi: T) -> T {
+    return min(max(x, lo), hi);
+}
+
+fn sum_to<T: Numeric>(n: T) -> T {
+    let total: T = T::ZERO;
+    let i: T = T::ONE;
+    while i <= n {
+        total += i;
+        i += T::ONE;
+    }
+    return total;
+}
+
+fn power<T: Numeric>(base: T, exp: u32) -> T {
+    if exp == 0 {
+        return T::ONE;
+    }
+    return base * power(base, exp - 1);
+}
+
+fn popcount<T: Integer>(x: T) -> u32 {
+    let n: u32 = 0;
+    while x != T::ZERO {
+        x &= x - T::ONE;
+        n++;
+    }
+    return n;
+}
+
+fn swap<T>(a: *T, b: *T) -> void {
+    let t: T = *a;
+    *a = *b;
+    *b = t;
+}
+
+fn describe<T: Numeric>(label: str, x: T) -> void {
+    println("{}: {:>6}", label, x);
+}
+
+fn main() -> i32 {
+    println("{} {} {}", largest(3, 9), largest(2.5, 1.5), largest::<u8>(7, 200));
+    println("{} {} {}", clamp(15, 0, 10), clamp(-3, 0, 10), clamp(0.5, 0.0, 1.0));
+    println("{} {} {}", sum_to(100), sum_to(4.0), sum_to(10 as u8));
+    println("{} {}", power(2, 20), power(1.5, 3));
+    println("{} {} {}", popcount(255 as u8), popcount(0xF0F0 as u32), popcount(-1 as i64));
+    let p: Point = Point { x: 1, y: 2 };
+    let q: Point = Point { x: 3, y: 4 };
+    swap(&p, &q);
+    println("{} {} {} {}", p.x, p.y, q.x, q.y);
+    describe("int", 42);
+    describe("float", 2.5);
+    return 0;
+}

@@ -1,0 +1,29 @@
+fn largest<T: Ordered>(a: T, b: T) -> T {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn add<T>(a: T, b: T) -> T {
+    return a + b;
+}
+
+fn bump<T: Eq>(a: T) -> T {
+    return a + a;
+}
+
+fn plus_one<T: Numeric>(a: T) -> T {
+    return a + 1;
+}
+
+fn pick<T: Ordred>(a: T) -> T {
+    return a;
+}
+
+fn main() -> i32 {
+    let a: bool = largest(true, false);
+    let b: i32 = largest::<i32, i32>(1, 2);
+    let c: i32 = largest(1 as i32, 2 as i64);
+    return 0;
+}

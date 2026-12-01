@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from similang import ast as A
-from similang.types import ArrayType, EnumType, PointerType, Ty, Type
+from similang.types import ArrayType, EnumType, ParamType, PointerType, Ty, Type
 
 if TYPE_CHECKING:
     from similang.sema.base import CheckerBase
@@ -183,6 +183,7 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
     text: list[str] = []
     kinds: list[str] = []
     ok = True
+    saw_param = False  # an argument of a generic type: its conversion is decided in each instance
     holes_args = iter(zip(holes, args, strict=True))
     for piece in pieces:
         if isinstance(piece, str):
@@ -192,6 +193,10 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
         ty: Ty = arg.ty
         if ty is Type.ERROR:
             ok = False
+            continue
+        if isinstance(ty, ParamType):
+            saw_param = True
+            ok = ck._check_generic_placeholder(ph.spec, ty, arg.span, fmt.span) and ok
             continue
         if isinstance(ty, ArrayType):
             ck.error("E0225", "can't print an array", arg.span).primary(f"{ty} has no printed form").help(
@@ -223,5 +228,5 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
             continue
         text.append(conv)
         kinds.append(kind)
-    if ok:
+    if ok and not saw_param:
         e.plan = ("".join(text) + ("\n" if newline else ""), tuple(kinds))

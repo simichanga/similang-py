@@ -5,7 +5,7 @@ from __future__ import annotations
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Diagnostic, Diagnostics, Span
 from similang.sema.names import Scopes
-from similang.types import ArrayType, Ty, Type
+from similang.types import ArrayType, ParamType, Ty, Type
 
 
 def known(span: Span, fallback: Span) -> Span:
@@ -45,6 +45,16 @@ class CheckerBase:
         self.module_scopes: dict[str, dict[str, A.Symbol]] = {}
         self.type_scope: dict[str, dict[str, str]] = {}  # module -> source name -> struct/enum key
         self.externs: dict[str, A.Symbol] = {}  # C functions already declared, shared by every module
+        # generics: pristine copies of the generic functions, the instances built, and the type parameters in force
+        self.program: A.Program | None = None
+        self.templates: dict[str, A.Function] = {}
+        self.instances: dict[tuple[str, tuple[Ty, ...]], A.Symbol] = {}
+        self.pending: list[tuple[A.Function, dict[str, Ty], int, Span]] = []
+        self.type_args: dict[str, Ty] = {}  # type parameter name -> what it stands for right now
+        self.generic_params: dict[str, A.TypeParam] = {}
+        self.generic_caps: dict[str, set[str]] = {}  # what each parameter's constraints allow
+        self.generic_bounds: dict[str, set[str]] | None = None  # set only while checking a generic body
+        self.depth = 0
         self.loop_depth = 0
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:
@@ -66,6 +76,45 @@ class CheckerBase:
         raise NotImplementedError
 
     def _type_key(self, name: str) -> str | None:
+        raise NotImplementedError
+
+    def _require(self, param: str, capability: str, span: Span, what: str) -> bool:
+        raise NotImplementedError
+
+    def _generic_binary(self, e: A.Binary, lt: Ty, rt: Ty) -> Ty:
+        raise NotImplementedError
+
+    def _generic_unary(self, e: A.Unary, ty: ParamType) -> Ty:
+        raise NotImplementedError
+
+    def _generic_assign(self, stmt: A.Assign, target: ParamType, value_ty: Ty) -> None:
+        raise NotImplementedError
+
+    def _generic_cast(self, e: A.Cast, src: Ty, dst: Ty) -> Ty:
+        raise NotImplementedError
+
+    def _call_generic(self, e: A.Call, sym: A.Symbol) -> Ty:
+        raise NotImplementedError
+
+    def _type_param_const(self, e: A.VariantExpr) -> Ty:
+        raise NotImplementedError
+
+    def _check_generic_placeholder(self, spec: str, param: ParamType, span: Span, template: Span) -> bool:
+        raise NotImplementedError
+
+    def _enter(self, module: str) -> None:
+        raise NotImplementedError
+
+    def _function(self, fn: A.Function) -> None:
+        raise NotImplementedError
+
+    def _declare_generic(self, fn: A.Function) -> None:
+        raise NotImplementedError
+
+    def _check_generic_body(self, fn: A.Function) -> None:
+        raise NotImplementedError
+
+    def _drain_instances(self) -> None:
         raise NotImplementedError
 
     def _resolve(self, ty: Ty, span: Span) -> Ty:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Span
 from similang.sema.base import CheckerBase, known, mangle, show
@@ -29,6 +31,9 @@ class DeclMixin(CheckerBase):
         self.scopes.push()
         self.scopes.define_builtins()
         self.infos = program.modules or {"": A.ModuleInfo("", "")}
+        self.program = program
+        for generic in program.generic_functions:  # pristine, before the checker renames or annotates anything
+            self.templates[mangle(generic.module, generic.name)] = copy.deepcopy(generic)
         for module_id in self.infos:
             self.module_scopes[module_id] = {}
             self.type_scope[module_id] = {}
@@ -46,6 +51,8 @@ class DeclMixin(CheckerBase):
                 continue
             if isinstance(item, A.Let):
                 self._global(item)
+            elif item.type_params:
+                self._declare_generic(item)
             else:
                 for p in item.params:
                     p.ty = self._resolve(p.ty, known(p.type_span, p.span))
@@ -68,6 +75,10 @@ class DeclMixin(CheckerBase):
         for fn in program.functions:
             self._enter(fn.module)
             self._function(fn)
+        for generic in program.generic_functions:
+            self._enter(generic.module)
+            self._check_generic_body(generic)
+        self._drain_instances()
         del self.scopes.stack[1:]
         self.scopes.pop()
 
@@ -117,6 +128,8 @@ class DeclMixin(CheckerBase):
             return Type.ERROR if inner is Type.ERROR else PointerType(inner)
         if not isinstance(ty, NamedType):
             return ty
+        if ty.module is None and ty.name in self.type_args:
+            return self.type_args[ty.name]  # a type parameter: unknown while checking a generic, real in an instance
         if ty.module is not None:
             key = self._module_type_key(ty.module, ty.name, span)
             if key is None:

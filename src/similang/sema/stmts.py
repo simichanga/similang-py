@@ -7,7 +7,7 @@ from similang.diagnostics import UNTIL_EOL
 from similang.sema.base import CheckerBase, known, place_root, show
 from similang.sema.flow import always_returns
 from similang.sema.names import similar_name
-from similang.types import ArrayType, EnumType, NamedType, Ty, Type
+from similang.types import ArrayType, EnumType, NamedType, ParamType, Ty, Type
 
 
 class StmtMixin(CheckerBase):
@@ -187,6 +187,9 @@ class StmtMixin(CheckerBase):
         if stmt.op == "=":
             because = (sym.span, f"'{name}' is declared here") if sym is not None and sym.span.line else None
             stmt.value = self._coerce(stmt.value, target, f"'{name}'", because)
+            return
+        if isinstance(target, ParamType):
+            self._generic_assign(stmt, target, value_ty)
             return
         if stmt.op in ("&=", "|=", "^=", "<<=", ">>="):
             if not (isinstance(target, Type) and target.is_integer and isinstance(value_ty, Type)) or not (

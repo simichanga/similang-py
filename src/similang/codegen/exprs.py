@@ -36,6 +36,9 @@ def type_constant(ty: Type, name: str) -> ir.Constant:
     """The value of i32::MAX, f64::EPSILON and the like."""
     if name == "BITS":
         return ir.Constant(I32, ty.bits)
+    if name in ("ZERO", "ONE"):
+        number = 0 if name == "ZERO" else 1
+        return ir.Constant(llvm_type(ty), float(number)) if ty.is_float else int_constant(ty, number)
     if ty.is_integer:
         low, high = int_range(ty)
         return int_constant(ty, low if name == "MIN" else high)
@@ -167,6 +170,8 @@ class ExprMixin(CodeGenBase):
 
     def _variant_value(self, e: A.VariantExpr) -> ir.Value:
         """The enum value for a variant: its tag, and its payload in the slots reserved for that variant."""
+        if e.const_target is not None:  # really `T::MAX` for a type parameter that is a number type here
+            return type_constant(e.const_target, e.variant)
         assert e.decl is not None
         values = [self._expr(a) for a in e.args]
         tag = [v.name for v in e.decl.variants].index(e.variant)

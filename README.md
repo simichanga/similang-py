@@ -312,6 +312,50 @@ name in different modules are different types, so a file can have its own `Point
 `shapes::Point`. A value of a module's type can be used without naming the type, as in
 `shapes::origin().x`. There is no way to bring a name in unqualified; that is deliberate.
 
+Functions can be generic. A type parameter stands for any type that meets its constraints:
+
+```
+fn largest<T: Ordered>(a: T, b: T) -> T {
+    if a > b { return a; }
+    return b;
+}
+
+fn main() -> i32 {
+    println("{} {}", largest(3, 9), largest::<u8>(7, 200));   // inferred, or written with ::<...>
+    println("{}", largest(2.5, 1.5));
+    return 0;
+}
+```
+
+The constraints say what the function may do with a `T`, and which types may be used for it:
+
+| constraint | allows | met by |
+| --- | --- | --- |
+| `Eq` | `==` `!=` | numbers, bools, pointers |
+| `Ordered` | `< <= > >=`, `min`, `max` | integers and floats |
+| `Numeric` | `+ - * / %`, `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX`, `{}` | integers and floats |
+| `Integer` | `& \| ^ ~ << >>`, `T::BITS`, `{:x}` | integer types |
+| `Signed` | unary `-` | signed integers and floats |
+| `Float` | `{:e}`, `{:.2}`, `T::EPSILON`, `T::INFINITY`, ... | `f32`, `f64` |
+
+Each one includes the ones above it in its family (`Ordered` includes `Eq`, `Numeric` includes
+`Ordered`, `Integer` and `Signed` include `Numeric`, `Float` includes `Signed`), and they combine
+with `+`: `T: Integer + Signed`. A parameter with no constraint can be copied, passed on, pointed to
+and sized (`sizeof(T)`), and can be a struct, an enum or a pointer.
+
+A generic body is checked **once**, as written, with `T` standing for an unknown type, so a mistake
+is reported where the generic is defined and in terms of `T`: `a > b` on an unconstrained `T` is an
+error whose fix-it adds `: Ordered` to the declaration. Each call is checked too: `largest(true,
+false)` is refused because `bool` isn't `Ordered`, with a pointer to the function that asked.
+Then each distinct set of types gets an *instance*, an ordinary function (`largest<i32>`) built
+once and shared, so there is no run-time cost and nothing is looked up dynamically.
+
+Type arguments are inferred from the arguments; a literal that nothing else decides takes its usual
+default (`i32`, or `f64` for a float literal). When a parameter appears in no argument, write it:
+`highest::<i16>()`. A literal can't have the generic type itself, because its range depends on
+`T`; use `T::ZERO`, `T::ONE`, or convert a value with `as T`. Generic structs and enums,
+constraints you define yourself, and variadic functions are planned (see docs/design.md).
+
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 
 - Integer arithmetic wraps. `x / 0` and `x % 0` stop the program with

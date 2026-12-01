@@ -3,10 +3,11 @@ from __future__ import annotations
 from similang.sema.base import CheckerBase
 from similang.sema.decls import DeclMixin
 from similang.sema.exprs import ExprMixin
+from similang.sema.generics import GenericMixin
 from similang.sema.stmts import StmtMixin
 
 
-class Checker(DeclMixin, StmtMixin, ExprMixin, CheckerBase):
+class Checker(GenericMixin, DeclMixin, StmtMixin, ExprMixin, CheckerBase):
     """Name resolution and type checking.
 
     Annotates the tree in place (see ast.py) and reports problems to a

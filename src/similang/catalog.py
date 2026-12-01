@@ -272,6 +272,44 @@ several modules is fine as long as every declaration has the same parameters and
     "E0246": """A module's name is also a type's name.
 
 `name::item` would be ambiguous between the module and the enum. Rename the import with `as`, or the type.""",
+    "E0247": """A literal used with a generic type.
+
+In `fn f<T: Numeric>(x: T) -> T`, the compiler doesn't know how big a T can be, so `x + 1` could
+overflow the literal for some T. Use `T::ZERO` or `T::ONE`, or convert a value of a known type:
+`(n as i64) as T`.""",
+    "E0248": """A type that doesn't meet a constraint.
+
+A generic function states what its type parameters must be able to do: `fn f<T: Ordered>` accepts
+only types that can be ordered. The call used a type that can't, so there is no instance to build.""",
+    "E0249": """A constraint that doesn't exist.
+
+The constraints are Eq, Ordered, Numeric, Integer, Signed and Float. Each includes the ones before
+it in this list's family: Ordered includes Eq, Numeric includes Ordered, Integer and Signed include
+Numeric, and Float includes Signed. Combine them with `+`: `T: Integer + Signed`.""",
+    "E0250": """An operation a type parameter's constraints don't provide.
+
+A generic function may only do to a `T` what T's constraints allow:
+
+    fn largest<T>(a: T, b: T) -> T { if a > b { ... } }     // error: T has no ordering
+    fn largest<T: Ordered>(a: T, b: T) -> T { ... }         // fine
+
+The message shows the constraint to add.""",
+    "E0251": """A type argument that can't be worked out.
+
+The type parameters of a generic function are taken from its arguments. When one doesn't appear in any
+argument (or only in the return type), write it out: `f::<i32>(...)`.""",
+    "E0252": """Type arguments that don't match.
+
+`f::<A, B>(...)` must give one type for each type parameter of `f`, and only a generic function
+takes type arguments.""",
+    "E0253": """A type parameter with a bad name.
+
+Type parameters in one list must have different names, and a name that is already a type (such as
+`i32` or a struct) would hide it, so it isn't allowed.""",
+    "E0254": """A generic instantiated without end.
+
+A generic function whose body calls itself with a bigger type each time (f<T> calling f<*T>) would
+need infinitely many instances. Rewrite it so the type stops changing.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write

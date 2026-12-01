@@ -1,0 +1,68 @@
+error[E0250]: '+' isn't available on T: its constraints don't provide it
+ --> generics.simi:9:14
+  |
+9 |     return a + b;
+  |              ^ T has no '+'
+help: add a constraint: T: Numeric
+  |
+8 | fn add<T: Numeric>(a: T, b: T) -> T {
+  |         +++++++++
+
+error[E0250]: '+' isn't available on T: its constraints don't provide it
+  --> generics.simi:13:14
+   |
+13 |     return a + a;
+   |              ^ T has no '+'
+help: add the constraint: T: Eq + Numeric
+   |
+12 | fn bump<T: Eq + Numeric>(a: T) -> T {
+   |              ++++++++++
+
+error[E0247]: a literal can't be used with T, whose range isn't known
+  --> generics.simi:17:16
+   |
+17 |     return a + 1;
+   |                ^ a literal of unknown type
+   |
+   = help: use T::ZERO or T::ONE, or convert a value with `as T`
+
+error[E0249]: unknown constraint 'Ordred'
+  --> generics.simi:20:12
+   |
+20 | fn pick<T: Ordred>(a: T) -> T {
+   |            ^^^^^^ not a constraint
+help: did you mean 'Ordered'?
+   |
+20 | fn pick<T: Ordered>(a: T) -> T {
+   |            ~~~~~~~
+
+error[E0248]: bool doesn't meet the constraint Ordered that T needs
+  --> generics.simi:25:19
+   |
+ 1 | fn largest<T: Ordered>(a: T, b: T) -> T {
+   |    ------- 'largest' requires T: Ordered
+...
+25 |     let a: bool = largest(true, false);
+   |                   ^^^^^^^^^^^^^^^^^^^^ T is bool here
+   |
+   = help: Ordered is met by the integer and float types
+
+error[E0252]: 'largest' has 1 type parameter(s), 2 given
+  --> generics.simi:26:18
+   |
+ 1 | fn largest<T: Ordered>(a: T, b: T) -> T {
+   |    ------- 'largest' is declared here
+...
+26 |     let b: i32 = largest::<i32, i32>(1, 2);
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^ expected 1
+
+error[E0202]: argument 2 of 'largest' expects i32, found i64
+  --> generics.simi:27:36
+   |
+ 1 | fn largest<T: Ordered>(a: T, b: T) -> T {
+   |    ------- 'largest' is defined here
+...
+27 |     let c: i32 = largest(1 as i32, 2 as i64);
+   |                                    ^^^^^^^^ expected i32, found i64
+
+error: aborting due to 7 previous errors

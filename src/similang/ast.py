@@ -39,6 +39,7 @@ class Symbol:
     params: list[Ty] = field(default_factory=list)
     param_spans: list[Span] = field(default_factory=list)  # where each parameter is declared
     public: bool = False  # usable from other modules
+    generic: GenericInfo | None = None  # set for a generic function; the signature then mentions ParamTypes
 
     @property
     def is_variable(self) -> bool:
@@ -102,6 +103,8 @@ class Call(Expr):
     args: list[Expr]
     sym: Symbol | None = field(default=None, kw_only=True)
     module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::f(...)`
+    type_args: list[Ty] = field(default_factory=list, kw_only=True)  # f::<i64>(...), as written
+    type_arg_spans: list[Span] = field(default_factory=list, kw_only=True)
     # print and println: (C format string, how each argument is converted), set by sema
     plan: tuple[str, tuple[str, ...]] | None = field(default=None, kw_only=True)
 
@@ -176,6 +179,7 @@ class VariantExpr(Expr):
     variant_span: Span = field(default=NO_SPAN, kw_only=True)
     decl: EnumDecl | None = field(default=None, kw_only=True)
     module: str | None = field(default=None, kw_only=True)  # the import alias in `alias::Enum::Variant`
+    const_target: Type | None = field(default=None, kw_only=True)  # set when this is really `T::MAX` on a number type
 
 
 @dataclass(eq=False)
@@ -354,6 +358,22 @@ class Param:
 
 
 @dataclass(eq=False)
+class TypeParam:
+    """One type parameter of a generic function: its name and the constraints that bound it."""
+
+    name: str
+    bounds: list[str]
+    span: Span
+    name_span: Span = field(default=NO_SPAN, kw_only=True)
+    bound_spans: list[Span] = field(default_factory=list, kw_only=True)
+
+
+@dataclass(eq=False)
+class GenericInfo:
+    params: list[TypeParam]
+
+
+@dataclass(eq=False)
 class Function(ItemInfo):
     name: str
     params: list[Param]
@@ -363,6 +383,7 @@ class Function(ItemInfo):
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     ret_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
+    type_params: list[TypeParam] = field(default_factory=list, kw_only=True)  # fn name<T, U: Numeric>(...)
 
 
 @dataclass(eq=False)
@@ -462,7 +483,12 @@ class Program:
 
     @property
     def functions(self) -> list[Function]:
-        return [i for i in self.items if isinstance(i, Function)]
+        """The functions that get compiled: generic ones are templates, and their instances take their place."""
+        return [i for i in self.items if isinstance(i, Function) and not i.type_params]
+
+    @property
+    def generic_functions(self) -> list[Function]:
+        return [i for i in self.items if isinstance(i, Function) and i.type_params]
 
     @property
     def globals(self) -> list[Let]:

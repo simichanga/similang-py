@@ -176,7 +176,23 @@ class PointerType:
     is_literal = False
 
 
-Ty = Type | ArrayType | StructType | EnumType | NamedType | PointerType
+@dataclass(frozen=True)
+class ParamType:
+    """A type parameter, such as the T of `fn id<T>(x: T) -> T`, while its generic function is being checked.
+
+    Only the checker ever sees one: every instance of a generic function is built with real types.
+    """
+
+    name: str
+
+    def __str__(self) -> str:
+        return self.name
+
+    is_numeric = False
+    is_literal = False
+
+
+Ty = Type | ArrayType | StructType | EnumType | NamedType | PointerType | ParamType
 
 INT_MIN = -(2**31)
 INT_MAX = 2**31 - 1

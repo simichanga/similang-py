@@ -347,9 +347,58 @@ class Parser:
         end = self._expect(T.RBRACE, "'}' at the end of the enum")
         return A.EnumDecl(name.text, variants, start.span.to(end.span), name_span=name.span)
 
+    def _close_angle(self) -> None:
+        """The '>' that ends a list of type parameters or arguments; a '>>' ending two lists is split."""
+        if self._accept(T.GT):
+            return
+        if self._at(T.SHR):
+            span = self.tok.span
+            self.toks[self.pos] = Token(T.GT, ">", Span(span.line, span.col + 1, 1, span.file))
+            return
+        self._expect(T.GT, "'>'")
+
+    def _type_params(self) -> list[A.TypeParam]:
+        """<T, U: Numeric, V: Eq + Ordered>"""
+        self._expect(T.LT, "'<'")
+        params: list[A.TypeParam] = []
+        while True:
+            name = self._expect(T.IDENT, "a type parameter name")
+            bounds: list[str] = []
+            spans: list[Span] = []
+            if self._accept(T.COLON):
+                while True:
+                    bound = self._expect(T.IDENT, "a constraint, such as Numeric")
+                    bounds.append(bound.text)
+                    spans.append(bound.span)
+                    if not self._accept(T.PLUS):
+                        break
+            params.append(
+                A.TypeParam(name.text, bounds, name.span.to(self.prev.span), name_span=name.span, bound_spans=spans)
+            )
+            if not self._accept(T.COMMA):
+                break
+        self._close_angle()
+        return params
+
+    def _type_args(self) -> tuple[list[Ty], list[Span]]:
+        """::<i64, *u8>, after a function's name in a call."""
+        self._expect(T.COLONCOLON, "'::'")
+        self._expect(T.LT, "'<'")
+        types: list[Ty] = []
+        spans: list[Span] = []
+        while True:
+            ty, span = self._type_and_span()
+            types.append(ty)
+            spans.append(span)
+            if not self._accept(T.COMMA):
+                break
+        self._close_angle()
+        return types, spans
+
     def _function(self) -> A.Function:
         start = self._expect(T.FN, "'fn'")
         name = self._expect(T.IDENT, "function name")
+        type_params = self._type_params() if self._at(T.LT) else []
         self._expect(T.LPAREN, "'('")
         params: list[A.Param] = []
         if not self._at(T.RPAREN):
@@ -371,7 +420,16 @@ class Parser:
             self.diags.error(f"function '{name.text}' needs a return type", at, "E0105").primary(
                 "expected '->' and a return type"
             ).help("write '-> void' if it returns nothing").suggest(at, " -> void", "add an explicit return type")
-        return A.Function(name.text, params, ret, self._block(), start.span, name_span=name.span, ret_span=ret_span)
+        return A.Function(
+            name.text,
+            params,
+            ret,
+            self._block(),
+            start.span,
+            name_span=name.span,
+            ret_span=ret_span,
+            type_params=type_params,
+        )
 
     # ---- statements ----
 
@@ -633,6 +691,18 @@ class Parser:
             case T.IDENT if self._at(T.COLONCOLON) and tok.text in self.aliases:
                 self._advance()
                 member = self._expect(T.IDENT, f"a name from module '{tok.text}'")
+                if self._at(T.COLONCOLON) and self._peek().kind is T.LT:
+                    targs, tspans = self._type_args()
+                    self._expect(T.LPAREN, "'(' after the type arguments")
+                    qualified_args = self._arguments()
+                    return A.Call(
+                        tok.span.to(self.prev.span),
+                        member.text,
+                        qualified_args,
+                        module=tok.text,
+                        type_args=targs,
+                        type_arg_spans=tspans,
+                    )
                 if self._accept(T.LPAREN):
                     call_args = self._arguments()
                     return A.Call(tok.span.to(self.prev.span), member.text, call_args, module=tok.text)
@@ -658,6 +728,13 @@ class Parser:
                     literal.span = tok.span.to(literal.span)
                     return literal
                 return A.Name(tok.span.to(member.span), member.text, module=tok.text)
+            case T.IDENT if self._at(T.COLONCOLON) and self._peek().kind is T.LT:
+                targs, tspans = self._type_args()
+                self._expect(T.LPAREN, "'(' after the type arguments")
+                generic_args = self._arguments()
+                return A.Call(
+                    tok.span.to(self.prev.span), tok.text, generic_args, type_args=targs, type_arg_spans=tspans
+                )
             case T.IDENT if self._at(T.COLONCOLON):
                 self._advance()
                 variant = self._expect(T.IDENT, "a variant name")
