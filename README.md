@@ -5,9 +5,11 @@
 A small statically typed language with a compiler written in Python. It
 compiles through LLVM (via [llvmlite](https://github.com/numba/llvmlite)),
 so programs either run straight from memory through the JIT or get built
-into native executables. It has fixed-size arrays, bounds checking, and a
-profile-guided optimiser with an honest set of measurements (see
-[Profile-guided optimisation](#profile-guided-optimisation)).
+into native executables. It has sized integer and float types, structs,
+enums with exhaustive `match`, raw pointers with a null check, `extern "C"`
+and the heap, bounds-checked arrays, compiler messages in the style of
+rustc, and a profile-guided optimiser with an honest set of measurements
+(see [Profile-guided optimisation](#profile-guided-optimisation)).
 
 ```
 fn fib(n: int) -> int {
@@ -33,9 +35,9 @@ fib(5) = 5
 fib(30) = 832040
 ```
 
-Where the language is going (structs, enums, pointers, modules, generics, a
-standard library written in similang, Windows) is in
-[docs/design.md](docs/design.md). That file is a plan; this README only
+Where the language is going (references and a borrow check, modules, generics,
+a standard library written in similang, inline assembly, Windows, a debugger) is
+in [docs/design.md](docs/design.md). That file is a plan; this README only
 describes what ships today.
 
 ## Getting started
