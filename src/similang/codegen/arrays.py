@@ -66,6 +66,20 @@ class ArrayMixin(CodeGenBase):
             self._fill(base, length, self._expr(init.value))
         return ArrayStorage(base, length)
 
+    def _pack(self, lit: A.ArrayLit) -> list[ir.Value]:
+        """The arguments of a variadic call, copied into a temporary array: the base pointer and the length."""
+        assert isinstance(lit.ty, ArrayType) and self._allocas is not None
+        elem = self._lltype(lit.ty.element)
+        if not lit.elements:
+            return [ir.Constant(ir.PointerType(elem), None), ir.Constant(I32, 0)]
+        values = [self._expr(el) for el in lit.elements]
+        slot = self._allocas.alloca(ir.ArrayType(elem, len(values)), name="pack")
+        zero = ir.Constant(I32, 0)
+        base = self.b.gep(slot, [zero, zero], inbounds=True)
+        for i, value in enumerate(values):
+            self.b.store(value, self.b.gep(base, [ir.Constant(I32, i)], inbounds=True))
+        return [base, ir.Constant(I32, len(values))]
+
     def _fill(self, base: ir.Value, length: ir.Value, value: ir.Value) -> None:
         """Store `value` into every element; LLVM turns the loop into a memset when it can."""
         i = self._alloca(Type.INT, "fill.i")

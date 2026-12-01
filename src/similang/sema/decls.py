@@ -71,6 +71,7 @@ class DeclMixin(CheckerBase):
                     [p.span for p in item.params],
                     public=item.public,
                     param_const=[not p.mutable for p in item.params],
+                    variadic=bool(item.params) and item.params[-1].variadic,
                 )
                 item.sym = self.scopes.declare(symbol)
                 item.name = item.sym.name = mangle(item.module, item.name)
@@ -280,7 +281,7 @@ class DeclMixin(CheckerBase):
         existing = self.externs.get(item.name)
         if existing is not None and item.name not in self.scopes.stack[-1]:
             # another module declared this C function first: they share it, if they agree about it
-            if existing.params != params or existing.ty != item.ret:
+            if existing.params != params or existing.ty != item.ret or existing.c_variadic != item.variadic:
                 self.error("E0245", f"extern function '{item.name}' is declared differently elsewhere", span).primary(
                     "this declaration disagrees"
                 ).secondary(existing.span, "declared here").help(
@@ -291,7 +292,14 @@ class DeclMixin(CheckerBase):
             item.sym = existing
             return
         symbol = A.Symbol(
-            item.name, A.SymbolKind.FUNCTION, item.ret, span, params, [p.span for p in item.params], public=item.public
+            item.name,
+            A.SymbolKind.FUNCTION,
+            item.ret,
+            span,
+            params,
+            [p.span for p in item.params],
+            public=item.public,
+            c_variadic=item.variadic,
         )
         item.sym = self.scopes.declare(symbol)
         self.externs.setdefault(item.name, item.sym)

@@ -147,8 +147,9 @@ Each phase lands green in CI before the next one starts.
    instantiated per set of types by re-checking a pristine copy of the tree; type arguments
    inferred from arguments, fields and the wanted type, or written with `::<...>`. Next:
    user-defined constraints (the open question is how a type gets the functions: type-namespaced
-   functions, impl blocks, or overloading), then variadics: homogeneous `...T` and variadic extern C first,
-   heterogeneous packs after.) Needed so containers can be written in similang. Functions and
+   functions, impl blocks, or overloading), then variadics. Homogeneous `...T` and variadic extern C are
+   shipped: the trailing arguments become one array literal during checking, so every later pass sees an
+   ordinary `const [T]` argument; heterogeneous packs come next.) Needed so containers can be written in similang. Functions and
    structs generic over types, monomorphised, with named constraints.
 6. **Standard library written in similang.** Dynamic containers, strings and
    formatting as ordinary modules over the allocator.

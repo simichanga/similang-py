@@ -319,7 +319,9 @@ class ExprMixin(CodeGenBase):
             return storage.length
         args: list[ir.Value] = []
         for a in e.args:
-            if isinstance(a.ty, ArrayType):
+            if isinstance(a, A.ArrayLit):
+                args += self._pack(a)  # the trailing arguments of a variadic call
+            elif isinstance(a.ty, ArrayType):
                 # by reference: the callee gets the base pointer and the length
                 assert isinstance(a, A.Name) and a.sym is not None
                 storage = self.values[a.sym]

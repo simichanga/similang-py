@@ -97,6 +97,7 @@ class GenericMixin(CheckerBase):
             public=fn.public,
             generic=A.GenericInfo(fn.type_params),
             param_const=[not p.mutable for p in fn.params],
+            variadic=bool(fn.params) and fn.params[-1].variadic,
         )
         fn.sym = self.scopes.declare(symbol)
         fn.name = fn.sym.name = mangle(fn.module, fn.name)
@@ -714,15 +715,12 @@ class GenericMixin(CheckerBase):
             return (constraint, type_key(ty)) in self.impls
         return True  # a bound that didn't resolve was already reported
 
-    def _call_generic(self, e: A.Call, sym: A.Symbol) -> Ty:
+    def _call_generic(self, e: A.Call, sym: A.Symbol, spread: bool) -> Ty:
         assert sym.generic is not None
         params = sym.generic.params
         names = {tp.name for tp in params}
         shown = e.callee if e.module is None else f"{e.module}::{e.callee}"
-        if len(e.args) != len(sym.params):
-            self.error("E0205", f"'{shown}' takes {len(sym.params)} argument(s), {len(e.args)} given", e.span).primary(
-                f"expected {len(sym.params)} argument(s), found {len(e.args)}"
-            ).secondary(sym.span, f"'{shown}' is defined here")
+        if self._arity_error(e, sym, shown, spread):
             return Type.ERROR
         bindings: dict[str, Ty] = {}
         if e.type_args:
@@ -737,7 +735,9 @@ class GenericMixin(CheckerBase):
                     return Type.ERROR
                 bindings[tp.name] = resolved
         literal_args: list[tuple[A.Expr, Ty]] = []
-        for i, (arg, pattern) in enumerate(zip(e.args, sym.params, strict=True)):
+        for i, arg in enumerate(e.args):
+            pattern = self._param_ty(sym, i, spread)
+            assert pattern is not None
             actual = arg.ty
             if actual is Type.ERROR:
                 return Type.ERROR
@@ -777,6 +777,10 @@ class GenericMixin(CheckerBase):
                     return Type.ERROR
         concrete = [self._substitute(p, bindings, e.span) for p in sym.params]
         ret = self._substitute(sym.ty, bindings, e.span)
+        if sym.variadic and not spread:
+            last = concrete[-1]
+            assert isinstance(last, ArrayType)
+            self._pack_variadic(e, sym, last.element, shown)
         for i, (arg, pty) in enumerate(zip(e.args, concrete, strict=True)):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
             e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)

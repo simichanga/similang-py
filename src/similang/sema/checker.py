@@ -9,10 +9,20 @@ from similang.sema.impls import ImplMixin
 from similang.sema.moves import MoveMixin
 from similang.sema.stmts import StmtMixin
 from similang.sema.transfers import TransferMixin
+from similang.sema.variadics import VariadicMixin
 
 
 class Checker(
-    EscapeMixin, MoveMixin, TransferMixin, ImplMixin, GenericMixin, DeclMixin, StmtMixin, ExprMixin, CheckerBase
+    VariadicMixin,
+    EscapeMixin,
+    MoveMixin,
+    TransferMixin,
+    ImplMixin,
+    GenericMixin,
+    DeclMixin,
+    StmtMixin,
+    ExprMixin,
+    CheckerBase,
 ):
     """Name resolution and type checking.
 

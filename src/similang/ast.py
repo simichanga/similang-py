@@ -43,6 +43,8 @@ class Symbol:
     generic: GenericInfo | None = None  # set for a generic function; the signature then mentions ParamTypes
     mutable: bool = True  # a variable declared with let can be assigned to; one declared with const can't
     const_span: Span = NO_SPAN  # where `const` was written, for the fix-it that turns it into `let`
+    variadic: bool = False  # the last parameter takes any number of arguments (it is a [T] view)
+    c_variadic: bool = False  # an extern "C" function declared with a trailing `...`
 
     @property
     def is_variable(self) -> bool:
@@ -110,6 +112,13 @@ class Call(Expr):
     type_arg_spans: list[Span] = field(default_factory=list, kw_only=True)
     # print and println: (C format string, how each argument is converted), set by sema
     plan: tuple[str, tuple[str, ...]] | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
+class Spread(Expr):
+    """`...xs` as the last argument of a variadic call: lend the array as the variadic arguments."""
+
+    operand: Expr
 
 
 @dataclass(eq=False)
@@ -375,6 +384,7 @@ class Param:
     type_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
     mutable: bool = field(default=True, kw_only=True)  # false for `fn f(const x: T)`
+    variadic: bool = field(default=False, kw_only=True)  # `xs: ...T`; ty is then the view [T]
 
 
 @dataclass(eq=False)
@@ -469,6 +479,7 @@ class ExternFn(ItemInfo):
     ret: Ty
     span: Span
     abi: str = "C"
+    variadic: bool = field(default=False, kw_only=True)  # declared with a trailing `...`
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     ret_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)

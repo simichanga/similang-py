@@ -496,8 +496,41 @@ means the type it is for, so `Self { x: 1 }` builds one. Bounds combine user and
 constraints (`T: Shape + Ordered`), and from another module they are written `util::Shape`, with
 `pub` on the constraint to export it. At least one parameter of each constraint function must be `Self`,
 since that is what chooses the impl. Operators are not provided through constraints: `+` and `<` stay
-with the built-in ones, so code that needs to combine your type calls a function. Variadic functions
-are planned (see docs/design.md).
+with the built-in ones, so code that needs to combine your type calls a function.
+
+### Variadic functions
+
+A function can take any number of trailing arguments of one type. The last parameter is written
+`name: ...T`, and inside the function it is a read-only array view, `const [T]`, so `len(xs)` and
+`xs[i]` work and writing to it is an error:
+
+```
+fn sum(xs: ...i32) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < len(xs) { s += xs[i]; i += 1; }
+    return s;
+}
+
+sum();               // 0
+sum(1, 2, 3);        // the arguments are copied into a temporary array, and that is lent
+sum(...numbers);     // an array you already have is lent as it is; the `...` is spelled out
+```
+
+Fixed parameters may come before the variadic one (`fn scaled(k: i32, xs: ...i32)`). The variadic must
+be last (E0269), and `...array` stands alone for the whole variadic. The element can be a struct or
+an enum, in which case each argument says `copy` or `move` like an element of an array literal, and
+`T` can be generic: `fn largest<T: Ordered>(first: T, rest: ...T) -> T` makes every argument agree
+on one T, and a mismatch names the argument that disagrees. The temporary array lives in the
+caller's frame and is allocated once per function, so a call in a loop doesn't grow the stack.
+
+An `extern "C"` function can be variadic too, with a trailing `...` after at least one fixed
+parameter: `extern "C" fn snprintf(buf: *mut u8, size: usize, fmt: *const u8, ...) -> i32;`. The extra
+arguments go through in C's calling convention, which silently widens `f32` to `f64` and small
+integers and bools to `int`. This language doesn't convert behind your back, so those arguments are
+an error (E0270) until you write the widening, `x as f64`, and `similang fix` writes it for you.
+Pointers, `i32`, `u32`, `i64`, `u64`, `isize`, `usize` and `f64` pass as they are, and a string literal
+needs `as *const u8`.
 
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 

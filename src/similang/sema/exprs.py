@@ -558,6 +558,12 @@ class ExprMixin(CheckerBase):
                 return self._deref(e)
             case A.TypeConst():
                 return self._type_const(e)
+            case A.Spread():
+                self._expr(e.operand)
+                self.error(
+                    "E0269", "`...` only works as the last argument of a call to a variadic function", e.span
+                ).primary("can't spread here")
+                return Type.ERROR
             case A.ArrayLit() | A.ArrayRepeat():
                 self.error("E0214", "an array literal can only initialise an array variable", e.span).primary(
                     "not allowed here"
@@ -770,11 +776,9 @@ class ExprMixin(CheckerBase):
 
     def _call(self, e: A.Call) -> Ty:
         sym = self.scopes.lookup(e.callee) if e.module is None else self._module_symbol(e.module, e.callee, e.span)
+        spread = self._unwrap_spread(e, sym)
         for i, arg in enumerate(e.args):
-            wanted = None
-            if sym is not None and sym.kind is A.SymbolKind.FUNCTION and i < len(sym.params):
-                wanted = None if self._has_param(sym.params[i]) else sym.params[i]
-            self._expr_hint(arg, wanted)
+            self._expr_hint(arg, self._expected_arg(sym, i, spread))
         if e.module is not None and sym is None:
             return Type.ERROR
         if sym is None:
@@ -816,7 +820,7 @@ class ExprMixin(CheckerBase):
             ).secondary(sym.span, f"'{e.callee}' is declared here")
             return Type.ERROR
         if sym.generic is not None:
-            return self._call_generic(e, sym)
+            return self._call_generic(e, sym, spread)
         shown = e.callee if e.module is None else f"{e.module}::{e.callee}"
         if e.type_args:
             self.error("E0252", f"'{shown}' isn't generic, so it takes no type arguments", e.span).primary(
@@ -824,15 +828,15 @@ class ExprMixin(CheckerBase):
             ).secondary(sym.span, f"'{shown}' is declared here without type parameters")
         e.sym = sym
         e.callee = sym.name  # the program-wide name, which is what the rest of the compiler keys on
-        if len(e.args) != len(sym.params):
-            diag = self.error(
-                "E0205", f"'{shown}' takes {len(sym.params)} argument(s), {len(e.args)} given", e.span
-            ).primary(f"expected {len(sym.params)} argument(s), found {len(e.args)}")
-            for extra in e.args[len(sym.params) :]:
-                diag.secondary(extra.span, "unexpected argument")
-            diag.secondary(sym.span, f"'{shown}' is defined here")
+        if self._arity_error(e, sym, shown, spread):
             return sym.ty
-        for i, (arg, pty) in enumerate(zip(e.args, sym.params, strict=True)):
+        if sym.variadic and not spread:
+            last = sym.params[-1]
+            assert isinstance(last, ArrayType)
+            self._pack_variadic(e, sym, last.element, shown)
+        if sym.c_variadic:
+            self._c_varargs(e, sym)
+        for i, (arg, pty) in enumerate(zip(e.args, sym.params, strict=not sym.c_variadic)):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
             e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)
         self._check_lent_arrays(e, sym, shown)

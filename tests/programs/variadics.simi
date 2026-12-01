@@ -1,0 +1,33 @@
+struct Point { x: i32, y: i32 }
+
+fn sum(xs: ...i32) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < len(xs) { s += xs[i]; i += 1; }
+    return s;
+}
+fn scaled(k: i32, xs: ...i32) -> i32 { return k * sum(...xs); }
+fn xsum(ps: ...Point) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < len(ps) { s += ps[i].x + ps[i].y; i += 1; }
+    return s;
+}
+fn largest<T: Ordered>(first: T, rest: ...T) -> T {
+    let best: T = first;
+    let i: i32 = 0;
+    while i < len(rest) { if rest[i] > best { best = rest[i]; } i += 1; }
+    return best;
+}
+
+fn main() -> i32 {
+    let a: [i32; 3] = [10, 20, 30];
+    println("{} {} {} {}", sum(), sum(1, 2, 3), sum(...a), scaled(2, 4, 5));
+    let p: Point = Point { x: 1, y: 2 };
+    println("{}", xsum(copy p, Point { x: 3, y: 4 }));
+    let big: i64 = 5;
+    println("{} {}", largest(3, 9, 4), largest(big, 7, 2));
+    let k: i32 = 0;
+    while k < 3 { sum(k, k); k += 1; }
+    return 0;
+}

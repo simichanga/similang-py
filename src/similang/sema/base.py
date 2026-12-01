@@ -108,7 +108,7 @@ class CheckerBase:
     def _generic_cast(self, e: A.Cast, src: Ty, dst: Ty) -> Ty:
         raise NotImplementedError
 
-    def _call_generic(self, e: A.Call, sym: A.Symbol) -> Ty:
+    def _call_generic(self, e: A.Call, sym: A.Symbol, spread: bool) -> Ty:
         raise NotImplementedError
 
     def _type_param_const(self, e: A.VariantExpr) -> Ty:
@@ -175,6 +175,24 @@ class CheckerBase:
         raise NotImplementedError
 
     def _check_lent_arrays(self, e: A.Call, sym: A.Symbol, shown: str) -> None:
+        raise NotImplementedError
+
+    def _unwrap_spread(self, e: A.Call, sym: A.Symbol | None) -> bool:
+        raise NotImplementedError
+
+    def _param_ty(self, sym: A.Symbol, i: int, spread: bool) -> Ty | None:
+        raise NotImplementedError
+
+    def _expected_arg(self, sym: A.Symbol | None, i: int, spread: bool) -> Ty | None:
+        raise NotImplementedError
+
+    def _arity_error(self, e: A.Call, sym: A.Symbol, shown: str, spread: bool) -> bool:
+        raise NotImplementedError
+
+    def _pack_variadic(self, e: A.Call, sym: A.Symbol, elem: Ty, shown: str) -> None:
+        raise NotImplementedError
+
+    def _c_varargs(self, e: A.Call, sym: A.Symbol) -> None:
         raise NotImplementedError
 
     def _is_aggregate(self, ty: Ty) -> bool:

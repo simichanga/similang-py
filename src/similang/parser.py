@@ -398,8 +398,17 @@ class Parser:
         name = self._expect(T.IDENT, "the function's name")
         self._expect(T.LPAREN, "'('")
         params: list[A.Param] = []
+        variadic = False
         if not self._at(T.RPAREN):
             while True:
+                if self._at(T.ELLIPSIS):
+                    dots = self._advance()
+                    variadic = True
+                    if not params:
+                        self.diags.error("a C variadic needs at least one fixed parameter", dots.span, "E0269").primary(
+                            "nothing before the `...`"
+                        ).help("C needs a fixed parameter to find the others, such as a format string")
+                    break
                 pname = self._expect(T.IDENT, "parameter name")
                 self._expect(T.COLON, "':' after parameter name")
                 ty, ty_span = self._type_and_span()
@@ -410,7 +419,9 @@ class Parser:
         self._expect(T.ARROW, "'->' and a return type")
         ret, ret_span = self._type_and_span()
         end = self._expect(T.SEMICOLON, "';' after the declaration (an extern function has no body)")
-        return A.ExternFn(name.text, params, ret, start.span.to(end.span), name_span=name.span, ret_span=ret_span)
+        return A.ExternFn(
+            name.text, params, ret, start.span.to(end.span), name_span=name.span, ret_span=ret_span, variadic=variadic
+        )
 
     def _enum(self) -> A.EnumDecl:
         start = self._expect(T.ENUM, "'enum'")
@@ -505,8 +516,20 @@ class Parser:
                 const_tok = self._accept(T.CONST)
                 pname = self._expect(T.IDENT, "parameter name")
                 self._expect(T.COLON, "':' after parameter name")
+                variadic = self._accept(T.ELLIPSIS) is not None
                 ty, ty_span = self._type_and_span()
-                params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span, mutable=const_tok is None))
+                if variadic:
+                    params.append(
+                        A.Param(
+                            pname.text, ArrayType(ty, None), pname.span, type_span=ty_span, mutable=False, variadic=True
+                        )
+                    )
+                    if self._at(T.COMMA):
+                        self.diags.error("a variadic parameter must be the last one", pname.span, "E0269").primary(
+                            "this takes all the remaining arguments"
+                        ).help("move it to the end of the parameter list")
+                else:
+                    params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span, mutable=const_tok is None))
                 if not self._accept(T.COMMA):
                     break
         self._expect(T.RPAREN, "')'")
@@ -986,7 +1009,12 @@ class Parser:
         if not self._at(T.RPAREN):
             while True:
                 with self._struct_literals(True):
-                    args.append(self._expression())
+                    if self._at(T.ELLIPSIS):
+                        dots = self._advance()
+                        operand = self._expression()
+                        args.append(A.Spread(dots.span.to(operand.span), operand))
+                    else:
+                        args.append(self._expression())
                 if not self._accept(T.COMMA):
                     break
         self._expect(T.RPAREN, "')' after arguments")

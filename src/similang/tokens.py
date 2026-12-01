@@ -54,6 +54,7 @@ class T(Enum):
 
     COLON = auto()
     DOT = auto()
+    ELLIPSIS = auto()
     COLONCOLON = auto()
     COMMA = auto()
     SEMICOLON = auto()
@@ -168,6 +169,7 @@ OPERATORS: list[tuple[str, T]] = sorted(
         ("--", T.MINUS_MINUS),
         (":", T.COLON),
         (".", T.DOT),
+        ("...", T.ELLIPSIS),
         ("::", T.COLONCOLON),
         (",", T.COMMA),
         (";", T.SEMICOLON),

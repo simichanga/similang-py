@@ -379,6 +379,21 @@ A newly built value (a struct literal, a function's result) needs neither.""",
 used again once it is assigned a new value (`a = Point { ... };`). If you need it afterwards, use `copy`
 instead of `move`. The check follows the program in order: a move in only one branch of an `if` or one
 arm of a `match` still counts afterwards, and so does a move inside a loop for the next time round it.""",
+    "E0269": """A variadic parameter or a `...` argument is in the wrong place.
+
+    fn sum(xs: ...i32, n: i32) -> i32 { ... }    // the variadic must be last
+    sum(1, ...numbers);                          // `...` fills the whole variadic, so it stands alone
+
+`xs: ...T` takes any number of trailing arguments of type T, and must be the last parameter. To pass an
+array you already have, write `f(...array)` as the only argument for it, after the fixed ones. A C
+variadic (`extern "C" fn printf(fmt: *const u8, ...) -> i32;`) needs at least one fixed parameter.""",
+    "E0270": """A value C would silently widen was passed to a C variadic function.
+
+    printf("%f\n" as *const u8, x);       // x is an f32: C would pass it as an f64
+
+The C calling convention promotes f32 to f64 and small integers and bools to int when they are passed
+through `...`. This language doesn't convert behind your back, so write the widening: `x as f64`.
+Pointers, i32, u32, i64, u64, isize, usize and f64 are passed as they are.""",
     "E0268": """A constant array was passed to a parameter that may write to it.
 
     fn clear(a: [i32]) -> void { a[0] = 0; }
