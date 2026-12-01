@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Diagnostic, Diagnostics, Span
 from similang.sema.names import Scopes
@@ -48,7 +50,7 @@ class CheckerBase:
         # generics: pristine copies of the generic functions, the instances built, and the type parameters in force
         self.program: A.Program | None = None
         self.templates: dict[str, A.Function] = {}
-        self.instances: dict[tuple[str, tuple[Ty, ...]], A.Symbol] = {}
+        self.instances: dict[tuple[str, tuple[Any, ...]], A.Symbol] = {}  # a pack contributes a tuple of types
         self.pending: list[tuple[A.Function, dict[str, Ty], int, Span]] = []
         self.type_args: dict[str, Ty] = {}  # type parameter name -> what it stands for right now
         self.generic_params: dict[str, A.TypeParam] = {}
@@ -71,6 +73,7 @@ class CheckerBase:
         self.self_types: dict[int, dict[str, Ty]] = {}  # an impl function -> what Self means in it
         self.expected: Ty | None = None  # the type the expression about to be checked is wanted as, if known
         self.loop_depth = 0
+        self.pack_ok = False  # a pack parameter may be named right now (as the argument of len)
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:
         return self.diags.error(message, span, code)

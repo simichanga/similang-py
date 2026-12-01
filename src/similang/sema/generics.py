@@ -16,11 +16,13 @@ generation, print lowering and profile-guided optimisation never see a generic.
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 from similang import ast as A
 from similang.constraints import NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
 from similang.diagnostics import Span
 from similang.sema.base import CheckerBase, known, mangle, show
+from similang.sema.packs import expand_pack
 from similang.types import (
     STORABLE,
     TYPE_NAMES,
@@ -59,8 +61,10 @@ ALL_CONSTANTS = ("MIN", "MAX", "ZERO", "ONE", "BITS", "EPSILON", "MIN_POSITIVE",
 CONSTRAINT_HELP = "the constraints are " + ", ".join(NAMES)
 
 
-def type_key(ty: Ty) -> str:
+def type_key(ty: Ty | tuple[Ty, ...]) -> str:
     """A type as it appears in the name of an instance: unique, and readable in a symbol table."""
+    if isinstance(ty, tuple):  # the types a pack was given
+        return "(" + ",".join(type_key(t) for t in ty) + ")"
     if isinstance(ty, PointerType):
         return ("*mut " if ty.mutable else "*const ") + type_key(ty.pointee)
     if isinstance(ty, ArrayType):
@@ -75,7 +79,7 @@ class GenericMixin(CheckerBase):
 
     def _declare_generic(self, fn: A.Function) -> None:
         """Declare a generic function: validate its parameters and put its signature in scope."""
-        self._validate_type_params(fn.type_params)
+        self._validate_type_params(fn.type_params, allow_pack=True)
         if fn.name == "main" and self.module == "":
             self.error("E0210", "'main' can't be generic", known(fn.name_span, fn.span)).primary(
                 "the entry point has no type parameters"
@@ -86,6 +90,9 @@ class GenericMixin(CheckerBase):
             p.ty = self._resolve(p.ty, known(p.type_span, p.span))
         fn.ret = self._resolve(fn.ret, known(fn.ret_span, fn.span))
         self.type_args, self.generic_bounds = {}, None
+        for tp in fn.type_params:
+            if tp.pack:
+                self._bind_pack(fn, tp)
         params: list[Ty] = [p.ty for p in fn.params]
         symbol = A.Symbol(
             fn.name,
@@ -101,6 +108,30 @@ class GenericMixin(CheckerBase):
         )
         fn.sym = self.scopes.declare(symbol)
         fn.name = fn.sym.name = mangle(fn.module, fn.name)
+
+    def _bind_pack(self, fn: A.Function, tp: A.TypeParam) -> None:
+        """A pack `...Ts` is the type of the variadic parameter, `args: ...Ts`, and nothing else."""
+        member = ParamType(tp.name)
+        last = fn.params[-1] if fn.params else None
+        if last is not None and last.variadic and isinstance(last.ty, ArrayType) and last.ty.element == member:
+            last.ty = ParamType(tp.name, pack=True)
+            others = [p.ty for p in fn.params[:-1]] + [fn.ret]
+        else:
+            self.error("E0271", f"the pack {tp.name} must be the type of the variadic parameter", tp.name_span).primary(
+                f"{tp.name} stands for a list of types"
+            ).help(f"declare the parameter as `args: ...{tp.name}`, as the last one")
+            return
+        if any(self._mentions(t, tp.name) for t in others):
+            self.error("E0271", f"the pack {tp.name} can only be the type of the variadic parameter", tp.name_span)
+
+    def _mentions(self, ty: Ty, name: str) -> bool:
+        if isinstance(ty, ParamType):
+            return ty.name == name
+        if isinstance(ty, PointerType):
+            return self._mentions(ty.pointee, name)
+        if isinstance(ty, ArrayType):
+            return self._mentions(ty.element, name)
+        return False
 
     def _check_generic_body(self, fn: A.Function) -> None:
         """Check a generic function once, with its type parameters standing for unknown types."""
@@ -268,7 +299,7 @@ class GenericMixin(CheckerBase):
         m = SPEC.match(spec)
         assert m is not None
         _, _, _, precision, kind = m.groups()
-        needs = {"arith"}
+        needs = {"print"}
         if kind in ("x", "X", "o"):
             needs.add("bits")
         elif kind == "e" or precision is not None:
@@ -283,13 +314,21 @@ class GenericMixin(CheckerBase):
 
     # ---- generic structs and enums ----
 
-    def _validate_type_params(self, type_params: list[A.TypeParam]) -> None:
+    def _validate_type_params(self, type_params: list[A.TypeParam], *, allow_pack: bool = False) -> None:
         """Check a list of type parameters: distinct names that hide no type, and constraints that exist.
 
         Each bound is replaced by the constraint's key, so later checks never see a module alias.
         """
         seen: dict[str, A.TypeParam] = {}
-        for tp in type_params:
+        for k, tp in enumerate(type_params):
+            if tp.pack and not allow_pack:
+                self.error("E0271", f"'...{tp.name}' is a pack, and only a function can have one", tp.span).primary(
+                    "not allowed here"
+                )
+            elif tp.pack and k != len(type_params) - 1:
+                self.error("E0271", "a pack must be the last type parameter", tp.span).primary(
+                    "move it to the end of the list"
+                )
             if tp.name in seen:
                 self.error("E0253", f"type parameter '{tp.name}' is declared twice", tp.name_span).primary(
                     "declared again here"
@@ -320,7 +359,7 @@ class GenericMixin(CheckerBase):
     def _substitute(self, ty: Ty, mapping: dict[str, Ty], span: Span) -> Ty:
         """`ty` with the type parameters in `mapping` replaced (once; replacements are not searched again)."""
         if isinstance(ty, ParamType):
-            return mapping.get(ty.name, ty)
+            return ty if ty.pack else mapping.get(ty.name, ty)
         if isinstance(ty, PointerType):
             inner = self._substitute(ty.pointee, mapping, span)
             return Type.ERROR if inner is Type.ERROR else PointerType(inner, ty.mutable)
@@ -723,6 +762,15 @@ class GenericMixin(CheckerBase):
         if self._arity_error(e, sym, shown, spread):
             return Type.ERROR
         bindings: dict[str, Ty] = {}
+        pack_tp = next((tp for tp in params if tp.pack), None)
+        fixed = len(sym.params) - 1
+        pack_types: list[Ty] = []
+        if pack_tp is not None and (spread or e.type_args):
+            what = "an array can't be spread into a pack" if spread else "the types of a pack can't be written out"
+            self.error("E0271", f"{what}: each argument keeps its own type", e.span).primary("here").help(
+                f"just pass the arguments: {shown}(a, b, c)"
+            )
+            return Type.ERROR
         if e.type_args:
             if len(e.type_args) != len(params):
                 self.error(
@@ -741,6 +789,14 @@ class GenericMixin(CheckerBase):
             actual = arg.ty
             if actual is Type.ERROR:
                 return Type.ERROR
+            if pack_tp is not None and i >= fixed:  # one argument of the pack: it brings its own type
+                if actual is Type.NULL_LIT:
+                    self.error("E0251", "can't tell the type of null here", arg.span).primary(
+                        "a pack takes each argument as it is"
+                    ).help("give it a type: `p as *mut i32`")
+                    return Type.ERROR
+                pack_types.append(self._default(arg))
+                continue
             if isinstance(actual, Type) and actual.is_literal and isinstance(pattern, ParamType):
                 literal_args.append((arg, pattern))
                 continue
@@ -760,28 +816,35 @@ class GenericMixin(CheckerBase):
             if name not in bindings:  # nothing else says which type: a literal takes its usual default
                 bindings[name] = Type.F64 if any(a.ty is Type.FLOAT_LIT for a in literals) else Type.I32
         for tp in params:
-            if tp.name not in bindings:
+            if tp.name not in bindings and not tp.pack:
                 self.error("E0251", f"can't infer the type of {tp.name} in a call to '{shown}'", e.span).primary(
                     f"{tp.name} appears in no argument"
                 ).help(f"say which type: {shown}::<i32>(...)")
                 return Type.ERROR
-        for tp in params:
-            bound = bindings[tp.name]
+        bounds: list[tuple[A.TypeParam, Ty, Span]] = [(tp, bindings[tp.name], e.span) for tp in params if not tp.pack]
+        if pack_tp is not None:
+            bounds += [(pack_tp, t, e.args[fixed + k].span) for k, t in enumerate(pack_types)]
+        for tp, bound, where in bounds:
             for constraint in tp.bounds:
                 if not self._meets(bound, constraint):
                     self.error(
-                        "E0248", f"{bound} doesn't meet the constraint {constraint} that {tp.name} needs", e.span
+                        "E0248", f"{bound} doesn't meet the constraint {constraint} that {tp.name} needs", where
                     ).primary(f"{tp.name} is {bound} here").secondary(
                         sym.span, f"'{shown}' requires {tp.name}: {constraint}"
                     ).help(_constraint_hint(constraint))
                     return Type.ERROR
         concrete = [self._substitute(p, bindings, e.span) for p in sym.params]
         ret = self._substitute(sym.ty, bindings, e.span)
-        if sym.variadic and not spread:
+        if sym.variadic and not spread and pack_tp is None:
             last = concrete[-1]
             assert isinstance(last, ArrayType)
             self._pack_variadic(e, sym, last.element, shown)
-        for i, (arg, pty) in enumerate(zip(e.args, concrete, strict=True)):
+        checked = (
+            zip(e.args[:fixed], concrete[:fixed], strict=True)
+            if pack_tp is not None
+            else zip(e.args, concrete, strict=True)
+        )
+        for i, (arg, pty) in enumerate(checked):
             because = (sym.param_spans[i], "parameter declared here") if i < len(sym.param_spans) else None
             e.args[i] = self._coerce(arg, pty, f"argument {i + 1} of '{shown}'", because)
         self._check_lent_arrays(e, sym, shown)
@@ -789,7 +852,7 @@ class GenericMixin(CheckerBase):
         e.sym = sym
         if self.generic_bounds is not None:  # inside a generic body: the types are still parameters, nothing to build
             return ret
-        instance = self._instance(sym, params, bindings, e.span)
+        instance = self._instance(sym, params, bindings, e.span, tuple(pack_types))
         if instance is None:
             return Type.ERROR
         e.sym = instance
@@ -797,10 +860,15 @@ class GenericMixin(CheckerBase):
         return instance.ty
 
     def _instance(
-        self, sym: A.Symbol, params: list[A.TypeParam], bindings: dict[str, Ty], span: Span
+        self,
+        sym: A.Symbol,
+        params: list[A.TypeParam],
+        bindings: dict[str, Ty],
+        span: Span,
+        pack: tuple[Ty, ...] = (),
     ) -> A.Symbol | None:
         """The function made from generic `sym` with its type parameters bound; built once, then reused."""
-        args = tuple(bindings[tp.name] for tp in params)
+        args: tuple[Any, ...] = tuple(pack if tp.pack else bindings[tp.name] for tp in params)
         key = (sym.name, args)
         found = self.instances.get(key)
         if found is not None:
@@ -814,7 +882,9 @@ class GenericMixin(CheckerBase):
         clone = copy.deepcopy(template)
         clone.type_params = []
         clone.name = f"{sym.name}<{','.join(type_key(a) for a in args)}>"
-        mapping = {tp.name: a for tp, a in zip(params, args, strict=True)}
+        mapping: dict[str, Ty] = {tp.name: a for tp, a in zip(params, args, strict=True) if not tp.pack}
+        if any(tp.pack for tp in params):
+            expand_pack(clone, pack)
         saved_module, saved_args = self.module, self.type_args
         self.module, self.type_args = clone.module, mapping
         for p in clone.params:
@@ -856,6 +926,7 @@ def _constraint_hint(constraint: str) -> str:
         "Eq": "Eq is met by numbers, bools and pointers",
         "Ordered": "Ordered is met by the integer and float types",
         "Numeric": "Numeric is met by the integer and float types",
+        "Printable": "Printable is met by numbers and bools",
         "Integer": "Integer is met by i8..i64, u8..u64, isize and usize",
         "Signed": "Signed is met by the signed integers and the float types",
         "Float": "Float is met by f32 and f64",

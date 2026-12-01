@@ -11,9 +11,10 @@ something in `T`'s bounds promises ordering; each call is checked too, so
 The constraints build on one another:
 
     Eq        ==  !=                         numbers, bools, pointers
+    Printable printing with {}               numbers, bools
     Ordered   < <= > >=, min, max            numbers (includes Eq)
-    Numeric   + - * / %, as, ZERO, ONE,      numbers (includes Ordered)
-              MIN, MAX, printing with {}
+    Numeric   + - * / %, as, ZERO, ONE,      numbers (includes Ordered and Printable)
+              MIN, MAX
     Integer   & | ^ ~ << >>, BITS, {:x}      integer types (includes Numeric)
     Signed    unary -                        signed integers and floats (includes Numeric)
     Float     EPSILON, INFINITY, ...         f32 and f64 (includes Signed)
@@ -26,8 +27,9 @@ from similang.types import FLOATS, INTEGERS, PointerType, Ty, Type
 # the constraints each one includes
 INCLUDES: dict[str, tuple[str, ...]] = {
     "Eq": (),
+    "Printable": (),
     "Ordered": ("Eq",),
-    "Numeric": ("Ordered",),
+    "Numeric": ("Ordered", "Printable"),
     "Integer": ("Numeric",),
     "Signed": ("Numeric",),
     "Float": ("Signed",),
@@ -36,6 +38,7 @@ INCLUDES: dict[str, tuple[str, ...]] = {
 # the operations a constraint adds, by name (see CAPABILITY_FOR below)
 GRANTS: dict[str, frozenset[str]] = {
     "Eq": frozenset({"eq"}),
+    "Printable": frozenset({"print"}),
     "Ordered": frozenset({"ord"}),
     "Numeric": frozenset({"arith", "consts"}),
     "Integer": frozenset({"bits"}),
@@ -48,6 +51,7 @@ NAMES = tuple(INCLUDES)
 # the smallest constraint that gives an operation, for the "add a constraint" suggestion
 SUGGEST: dict[str, str] = {
     "eq": "Eq",
+    "print": "Printable",
     "ord": "Ordered",
     "arith": "Numeric",
     "consts": "Numeric",
@@ -89,6 +93,8 @@ def satisfies(ty: Ty, constraint: str) -> bool:
         return isinstance(ty, PointerType) or (
             isinstance(ty, Type) and (ty in INTEGERS or ty in FLOATS or ty is Type.BOOL)
         )
+    if constraint == "Printable":
+        return isinstance(ty, Type) and (ty in INTEGERS or ty in FLOATS or ty is Type.BOOL)
     if not isinstance(ty, Type):
         return False
     if constraint in ("Ordered", "Numeric"):

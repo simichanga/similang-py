@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 
 from similang.diagnostics import NO_SPAN, Span
-from similang.types import Ty, Type
+from similang.types import ParamType, Ty, Type
 
 
 class SymbolKind(Enum):
@@ -49,6 +49,11 @@ class Symbol:
     @property
     def is_variable(self) -> bool:
         return self.kind in (SymbolKind.GLOBAL, SymbolKind.LOCAL, SymbolKind.PARAM)
+
+    @property
+    def pack(self) -> bool:
+        """Is this a function whose variadic parameter is a pack of different types, `...Ts`?"""
+        return self.variadic and bool(self.params) and isinstance(self.params[-1], ParamType) and self.params[-1].pack
 
 
 # ---- expressions ----
@@ -343,6 +348,17 @@ class For(Stmt):
 
 
 @dataclass(eq=False)
+class ForIn(Stmt):
+    """for x in args { ... } over a pack parameter: the body is repeated once per argument."""
+
+    var: str
+    var_span: Span
+    iter: Name
+    body: Block
+    sym: Symbol | None = field(default=None, kw_only=True)
+
+
+@dataclass(eq=False)
 class Break(Stmt):
     pass
 
@@ -396,6 +412,7 @@ class TypeParam:
     span: Span
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     bound_spans: list[Span] = field(default_factory=list, kw_only=True)
+    pack: bool = field(default=False, kw_only=True)  # `...Ts`: stands for a list of types, one per argument
 
 
 @dataclass(eq=False)

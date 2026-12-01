@@ -1,0 +1,19 @@
+struct Point { x: i32, y: i32 }
+
+fn show<...Ts: Printable>(args: ...Ts) -> void {
+    println("{} values", len(args));
+    for x in args { println("  {}", x); }
+}
+fn total<...Ts: Numeric>(first: i32, args: ...Ts) -> f64 {
+    let t: f64 = first as f64;
+    for x in args { t += x as f64; }
+    return t;
+}
+fn main() -> i32 {
+    show(1, true, 2.5);
+    show();
+    let small: u8 = 200;
+    show(small, -7 as i64);
+    println("{}", total(1, 2, 3.5, 10 as u8));
+    return 0;
+}

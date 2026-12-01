@@ -411,14 +411,15 @@ The constraints say what the function may do with a `T`, and which types may be 
 | constraint | allows | met by |
 | --- | --- | --- |
 | `Eq` | `==` `!=` | numbers, bools, pointers |
+| `Printable` | `{}` | integers, floats and bools |
 | `Ordered` | `< <= > >=`, `min`, `max` | integers and floats |
-| `Numeric` | `+ - * / %`, `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX`, `{}` | integers and floats |
+| `Numeric` | `+ - * / %`, `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX` | integers and floats |
 | `Integer` | `& \| ^ ~ << >>`, `T::BITS`, `{:x}` | integer types |
 | `Signed` | unary `-` | signed integers and floats |
 | `Float` | `{:e}`, `{:.2}`, `T::EPSILON`, `T::INFINITY`, ... | `f32`, `f64` |
 
 Each one includes the ones above it in its family (`Ordered` includes `Eq`, `Numeric` includes
-`Ordered`, `Integer` and `Signed` include `Numeric`, `Float` includes `Signed`), and they combine
+`Ordered` and `Printable`, `Integer` and `Signed` include `Numeric`, `Float` includes `Signed`), and they combine
 with `+`: `T: Integer + Signed`. A parameter with no constraint can be copied, passed on, pointed to
 and sized (`sizeof(T)`), and can be a struct, an enum or a pointer.
 
@@ -531,6 +532,35 @@ integers and bools to `int`. This language doesn't convert behind your back, so 
 an error (E0270) until you write the widening, `x as f64`, and `similang fix` writes it for you.
 Pointers, `i32`, `u32`, `i64`, `u64`, `isize`, `usize` and `f64` pass as they are, and a string literal
 needs `as *const u8`.
+
+#### Arguments of different types: packs
+
+When the arguments have different types, a function declares a **pack** of types. `...Ts` in the
+type parameters stands for one type per argument, and `args: ...Ts` is the parameter that takes them.
+The body walks the pack with `for x in args { ... }`, which runs once per argument with `x` being that
+argument at its own type, and asks `len(args)` for how many there are:
+
+```
+fn show<...Ts: Printable>(args: ...Ts) -> void {
+    println("{} values", len(args));
+    for x in args { println("  {}", x); }
+}
+
+show(1, true, 2.5);      // Ts is (i32, bool, f64)
+show();                  // an empty pack is fine
+```
+
+The pack takes a constraint like any type parameter, and every argument has to meet it. The body is
+checked once against that constraint, so `x` can only be used for what the constraint allows (here only
+printing, because `Printable` is met by integers, floats and bools; `Numeric` also allows arithmetic,
+and a constraint you define with an `impl` works for structs). Each call builds the function for
+its own list of types, so `show(1, 2)` and `show(1, true)` are two functions, and nothing is
+looked up at run time. The rules: the pack is the last type parameter, belongs to a function (not a
+struct or an enum), and is the type of the variadic parameter and nothing else; `args` itself is not a
+value, so it can only be walked or measured; each `x` is a constant copy of its argument, which for a
+struct means `copy x` to pass it on; the types are always inferred from the arguments, never written
+with `::<...>`; and an array can't be spread into a pack (use `...T` for that). Forwarding a pack to
+another variadic function is not supported yet.
 
 Without raw pointers and extern calls, nothing here is undefined behaviour:
 

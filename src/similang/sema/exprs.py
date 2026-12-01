@@ -211,6 +211,11 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         name.sym = sym
         name.ty = sym.ty
+        if isinstance(sym.ty, ParamType) and sym.ty.pack and not self.pack_ok:
+            self.error("E0271", f"'{name.name}' is a pack of different types, not a value", name.span).primary(
+                "can't be used as a value"
+            ).help(f"walk it with `for x in {name.name} {{ ... }}`, or take its length with len({name.name})")
+            return Type.ERROR
         return sym.ty
 
     def _place(self, place: A.Place) -> Ty:
@@ -777,8 +782,10 @@ class ExprMixin(CheckerBase):
     def _call(self, e: A.Call) -> Ty:
         sym = self.scopes.lookup(e.callee) if e.module is None else self._module_symbol(e.module, e.callee, e.span)
         spread = self._unwrap_spread(e, sym)
+        self.pack_ok = sym is not None and sym.kind is A.SymbolKind.BUILTIN and sym.name == "len"
         for i, arg in enumerate(e.args):
             self._expr_hint(arg, self._expected_arg(sym, i, spread))
+        self.pack_ok = False
         if e.module is not None and sym is None:
             return Type.ERROR
         if sym is None:
@@ -806,7 +813,11 @@ class ExprMixin(CheckerBase):
                 self.error("E0220", f"len takes one argument, an array; {len(e.args)} given", e.span).primary(
                     f"{len(e.args)} arguments given"
                 ).help("write len(array)")
-            elif e.args[0].ty is not Type.ERROR and not isinstance(e.args[0].ty, ArrayType):
+            elif (
+                e.args[0].ty is not Type.ERROR
+                and not isinstance(e.args[0].ty, ArrayType)
+                and not (isinstance(e.args[0].ty, ParamType) and e.args[0].ty.pack)
+            ):
                 self.error("E0220", f"len needs an array, found {e.args[0].ty}", e.args[0].span).primary(
                     f"expected an array, found {e.args[0].ty}"
                 )

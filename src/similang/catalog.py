@@ -379,6 +379,17 @@ A newly built value (a struct literal, a function's result) needs neither.""",
 used again once it is assigned a new value (`a = Point { ... };`). If you need it afterwards, use `copy`
 instead of `move`. The check follows the program in order: a move in only one branch of an `if` or one
 arm of a `match` still counts afterwards, and so does a move inside a loop for the next time round it.""",
+    "E0271": """A type pack is used somewhere it can't be.
+
+    fn show<...Ts: Printable>(args: ...Ts) -> void {
+        for x in args { println("{}", x); }     // walk a pack with `for x in args`
+    }
+
+`...Ts` stands for one type per argument, and `args: ...Ts` is the parameter that takes them. A pack
+must be the last type parameter, belongs to a function (not a struct or enum), and is the type of the
+variadic parameter and nothing else. In the body, `args` is not a value: walk it with `for x in args`,
+which runs once per argument with x being that argument, or ask `len(args)`. A call just lists its
+arguments, so `show(1, true, 2.5)` needs no type arguments and can't spread an array into a pack.""",
     "E0269": """A variadic parameter or a `...` argument is in the wrong place.
 
     fn sum(xs: ...i32, n: i32) -> i32 { ... }    // the variadic must be last

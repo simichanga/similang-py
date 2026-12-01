@@ -64,6 +64,8 @@ class StmtMixin(CheckerBase):
                     self._stmt(stmt.step)
                 self._loop_body(stmt.body)
                 self.scopes.pop()
+            case A.ForIn():
+                self._for_in(stmt)
             case A.Break() | A.Continue():
                 if self.loop_depth == 0:
                     word = "break" if isinstance(stmt, A.Break) else "continue"
@@ -176,6 +178,32 @@ class StmtMixin(CheckerBase):
             )
             return []
         return list(variant.payload)
+
+    def _for_in(self, stmt: A.ForIn) -> None:
+        """`for x in args { ... }` over a pack: checked once, with x standing for an unknown member of the pack."""
+        sym = self.scopes.lookup(stmt.iter.name)
+        pack = sym.ty if sym is not None and isinstance(sym.ty, ParamType) and sym.ty.pack else None
+        element: Ty = Type.ERROR
+        if pack is None:
+            if sym is None:
+                self.error("E0200", f"undefined variable '{stmt.iter.name}'", stmt.iter.span).primary(
+                    "not found in this scope"
+                )
+            else:
+                self.error(
+                    "E0271",
+                    f"`for {stmt.var} in {stmt.iter.name}` only walks a pack of different types",
+                    stmt.iter.span,
+                ).primary(f"'{stmt.iter.name}' isn't a pack").help(
+                    "declare one with `fn f<...Ts>(args: ...Ts)`; to walk an array, use a while loop and an index"
+                )
+        else:
+            stmt.iter.sym = sym
+            element = ParamType(pack.name)
+        self.scopes.push()
+        stmt.sym = self.scopes.declare(A.Symbol(stmt.var, A.SymbolKind.LOCAL, element, stmt.var_span, mutable=False))
+        self._block(stmt.body)
+        self.scopes.pop()
 
     def _loop_body(self, body: A.Block) -> None:
         self.loop_depth += 1

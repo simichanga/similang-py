@@ -462,6 +462,7 @@ class Parser:
         self._expect(T.LT, "'<'")
         params: list[A.TypeParam] = []
         while True:
+            pack = self._accept(T.ELLIPSIS) is not None
             name = self._expect(T.IDENT, "a type parameter name")
             bounds: list[str] = []
             spans: list[Span] = []
@@ -479,7 +480,9 @@ class Parser:
                     if not self._accept(T.PLUS):
                         break
             params.append(
-                A.TypeParam(name.text, bounds, name.span.to(self.prev.span), name_span=name.span, bound_spans=spans)
+                A.TypeParam(
+                    name.text, bounds, name.span.to(self.prev.span), name_span=name.span, bound_spans=spans, pack=pack
+                )
             )
             if not self._accept(T.COMMA):
                 break
@@ -701,8 +704,16 @@ class Parser:
             otherwise = self._if() if self._at(T.IF) else self._block()
         return A.If(start.span, cond, then, otherwise)
 
-    def _for(self) -> A.For:
+    def _for(self) -> A.For | A.ForIn:
         start = self._expect(T.FOR, "'for'")
+        if self._at(T.IDENT):  # for x in args { ... }: walks a pack
+            var = self._advance()
+            word = self._expect(T.IDENT, "'in'")
+            if word.text != "in":
+                self._fail("expected 'in' after the loop variable", word.span, label="expected 'in'")
+            pack = self._expect(T.IDENT, "the pack to walk")
+            body = self._block()
+            return A.ForIn(start.span, var.text, var.span, A.Name(pack.span, pack.text), body)
         self._expect(T.LPAREN, "'(' after 'for'")
         init: A.Let | A.Assign | A.ExprStmt | None = None
         if self._at(T.LET, T.CONST):

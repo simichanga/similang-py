@@ -143,13 +143,15 @@ Each phase lands green in CI before the next one starts.
 5. **Generics.** (Slices 1 to 3 done; user-defined constraints are `constraint` blocks of signatures
    with `impl C for Type` blocks, called as `C::f(x)` and dispatched statically; operators are not
    granted by constraints, a decision deferred. Slices 1 and 2: generic functions, structs and enums with the built-in
-   constraints Eq, Ordered, Numeric, Integer, Signed and Float, checked once against them and
+   constraints Eq, Printable, Ordered, Numeric, Integer, Signed and Float, checked once against them and
    instantiated per set of types by re-checking a pristine copy of the tree; type arguments
    inferred from arguments, fields and the wanted type, or written with `::<...>`. Next:
    user-defined constraints (the open question is how a type gets the functions: type-namespaced
    functions, impl blocks, or overloading), then variadics. Homogeneous `...T` and variadic extern C are
    shipped: the trailing arguments become one array literal during checking, so every later pass sees an
-   ordinary `const [T]` argument; heterogeneous packs come next.) Needed so containers can be written in similang. Functions and
+   ordinary `const [T]` argument. Heterogeneous packs are shipped too: `<...Ts: C>(args: ...Ts)` with a compile-time
+   `for x in args`, checked once against `C` and unrolled per call by rewriting the pristine copy, so
+   the later passes never see a pack. Not yet: forwarding a pack, and indexing it by a constant.) Needed so containers can be written in similang. Functions and
    structs generic over types, monomorphised, with named constraints.
 6. **Standard library written in similang.** Dynamic containers, strings and
    formatting as ordinary modules over the allocator.

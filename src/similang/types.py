@@ -191,9 +191,10 @@ class ParamType:
     """
 
     name: str
+    pack: bool = False  # the type of a pack parameter, `args: ...Ts`, as opposed to one member of it
 
     def __str__(self) -> str:
-        return self.name
+        return f"...{self.name}" if self.pack else self.name
 
     is_numeric = False
     is_literal = False

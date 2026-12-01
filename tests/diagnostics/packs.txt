@@ -1,0 +1,30 @@
+error[E0271]: 'args' is a pack of different types, not a value
+  --> packs.simi:21:18
+   |
+21 |     let n: i32 = args;
+   |                  ^^^^ can't be used as a value
+   |
+   = help: walk it with `for x in args { ... }`, or take its length with len(args)
+
+error[E0250]: '==' isn't available on Ts: its constraints don't provide it
+  --> packs.simi:22:26
+   |
+22 |     for x in args { if x == x { } }
+   |                          ^^ Ts has no '=='
+help: add the constraint: Ts: Printable + Eq
+   |
+20 | fn bad<...Ts: Printable + Eq>(args: ...Ts) -> i32 {
+   |                        +++++
+
+error[E0248]: Point doesn't meet the constraint Printable that Ts needs
+  --> packs.simi:25:29
+   |
+ 3 | fn show<...Ts: Printable>(args: ...Ts) -> void {
+   |    ---- 'show' requires Ts: Printable
+...
+25 | fn call() -> void { show(1, Point { x: 1, y: 2 }); }
+   |                             ^^^^^^^^^^^^^^^^^^^^ Ts is Point here
+   |
+   = help: Printable is met by numbers and bools
+
+error: aborting due to 3 previous errors
