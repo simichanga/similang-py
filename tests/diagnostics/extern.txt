@@ -33,7 +33,7 @@ error[E0241]: i16 can't be the return type of an extern function
 error[E0209]: 'printf' is a builtin and can't be redefined
  --> extern.simi:9:15
   |
-9 | extern "C" fn printf(format: *u8) -> i32;
+9 | extern "C" fn printf(format: *mut u8) -> i32;
   |               ^^^^^^ redefines a builtin
   |
   = help: pick another name, for example 'printf_'

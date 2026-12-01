@@ -77,10 +77,10 @@ def test_c_library_functions_with_numbers_and_strings(run: RunFn) -> None:
     source = """
 extern "C" fn labs(x: i64) -> i64;
 extern "C" fn abs(x: i32) -> i32;
-extern "C" fn strlen(s: *u8) -> usize;
-extern "C" fn atoi(s: *u8) -> i32;
+extern "C" fn strlen(s: *const u8) -> usize;
+extern "C" fn atoi(s: *const u8) -> i32;
 fn main() -> i32 {
-    println("{} {} {} {}", labs(-9000000000), abs(-7), strlen("hello" as *u8), atoi("1234" as *u8));
+    println("{} {} {} {}", labs(-9000000000), abs(-7), strlen("hello" as *const u8), atoi("1234" as *const u8));
     return 0;
 }
 """

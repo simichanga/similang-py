@@ -25,6 +25,7 @@ from similang.compiler import (
     run_jit,
 )
 from similang.diagnostics import CompileError, Diagnostics, SourceMap, Span
+from similang.fix import fix_file
 from similang.lexer import tokenize
 from similang.pgo import Objective, decide
 from similang.profile import AppliedProfile, Profile, ProfileError
@@ -115,6 +116,7 @@ def _parser() -> argparse.ArgumentParser:
     tun.add_argument("-o", dest="output", type=Path, help="settings path (default: FILE.tuned.json)")
 
     add("check", "type-check only", opt_default=None)
+    add("fix", "apply the compiler's safe suggestions to a file, in place", opt_default=None)
     explain_cmd = sub.add_parser("explain", help="explain an error or warning code, such as E0202")
     explain_cmd.add_argument("code", help="the code shown in brackets after error or warning")
     dump = add("dump", "print an intermediate form", opt_default=0)
@@ -183,6 +185,12 @@ def _main(argv: list[str]) -> int:
         if text is None:
             raise UsageError(f"no explanation for {args.code!r}; codes look like E0202 or W0001")
         print(text, end="")
+        return 0
+    if args.command == "fix":
+        if not args.file.is_file():
+            raise UsageError(f"can't read {args.file}")
+        count = fix_file(args.file)
+        print(f"fixed {count} place(s) in {args.file}" if count else f"nothing to fix in {args.file}")
         return 0
     try:
         source = args.file.read_text(encoding="utf-8")

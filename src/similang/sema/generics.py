@@ -51,7 +51,7 @@ CONSTRAINT_HELP = "the constraints are " + ", ".join(NAMES)
 def type_key(ty: Ty) -> str:
     """A type as it appears in the name of an instance: unique, and readable in a symbol table."""
     if isinstance(ty, PointerType):
-        return "*" + type_key(ty.pointee)
+        return ("*mut " if ty.mutable else "*const ") + type_key(ty.pointee)
     if isinstance(ty, StructType | EnumType):
         return ty.name
     return str(ty)
@@ -306,7 +306,7 @@ class GenericMixin(CheckerBase):
             return mapping.get(ty.name, ty)
         if isinstance(ty, PointerType):
             inner = self._substitute(ty.pointee, mapping, span)
-            return Type.ERROR if inner is Type.ERROR else PointerType(inner)
+            return Type.ERROR if inner is Type.ERROR else PointerType(inner, ty.mutable)
         if isinstance(ty, StructType | EnumType):
             origin = self.type_origin.get(ty.name)
             if origin is not None and any(self._has_param(a) for a in origin[1]):
@@ -663,8 +663,11 @@ class GenericMixin(CheckerBase):
             bindings[pattern.name] = actual
             return True
         if isinstance(pattern, PointerType):
-            return isinstance(actual, PointerType) and self._unify_type(
-                pattern.pointee, actual.pointee, bindings, names
+            # a *const pattern accepts a *mut argument (giving up permission is implicit), not the reverse
+            return (
+                isinstance(actual, PointerType)
+                and (pattern.mutable == actual.mutable or (actual.mutable and not pattern.mutable))
+                and self._unify_type(pattern.pointee, actual.pointee, bindings, names)
             )
         if isinstance(pattern, StructType | EnumType) and type(actual) is type(pattern):
             mine, theirs = self.type_origin.get(pattern.name), self.type_origin.get(actual.name)

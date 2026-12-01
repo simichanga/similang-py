@@ -16,7 +16,7 @@ enum Result<T, E> {
 
 struct Node<T> {
     value: T,
-    next: *Node<T>,
+    next: *mut Node<T>,
 }
 
 fn swap_pair<A, B>(p: Pair<A, B>) -> Pair<B, A> {
@@ -30,7 +30,7 @@ fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {
     }
 }
 
-fn find<T: Eq>(items: *T, n: i32, wanted: T) -> Option<i32> {
+fn find<T: Eq>(items: *const T, n: i32, wanted: T) -> Option<i32> {
     for (let i: i32 = 0; i < n; i++) {
         if items[i] == wanted {
             return Option::Some(i);
@@ -46,9 +46,9 @@ fn divide(a: i32, b: i32) -> Result<i32, u8> {
     return Result::Ok(a / b);
 }
 
-fn sum(list: *Node<i32>) -> i32 {
+fn sum(list: *const Node<i32>) -> i32 {
     let total: i32 = 0;
-    let cur: *Node<i32> = list;
+    let cur: *const Node<i32> = list;
     while cur != null {
         total += cur.value;
         cur = cur.next;

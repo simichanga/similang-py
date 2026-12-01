@@ -159,6 +159,9 @@ class CheckerBase:
     def _check_member(self, ty: Ty, span: Span, what: str) -> Ty:
         raise NotImplementedError
 
+    def _require_writable(self, place: A.Expr, span: Span) -> None:
+        raise NotImplementedError
+
     def _substitute(self, ty: Ty, mapping: dict[str, Ty], span: Span) -> Ty:
         raise NotImplementedError
 

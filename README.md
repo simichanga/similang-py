@@ -73,7 +73,7 @@ The types are:
 | arrays | `[T; N]`, for any integer, float or bool `T` |
 | structs | `struct Name { field: T, ... }`, declared at the top level |
 | enums | `enum Name { Variant(T, ...), Other }`, variants that can carry values |
-| pointers | `*T`, a raw address of a `T`, which can be `null` |
+| pointers | `*const T` and `*mut T`, a raw address of a `T`, which can be `null` |
 
 `isize` and `usize` are pointer-sized, 64 bits on every target so far. A few
 spellings are aliases: `int` is `i32`, `float` is `f64`, `byte` is `u8` and
@@ -218,32 +218,52 @@ return values. Each enum value stores its tag and, for now, room for every varia
 values side by side (no overlapping yet), so a big enum costs the sum of its variants.
 `match` is a statement, not yet an expression, and matches only enums, not numbers.
 
-Pointers are raw, as in C: no ownership and no lifetimes, and they can be null.
+A variable is **changeable** when declared with `let` and **constant** when declared with `const`.
+A constant can be read and copied but never assigned to, including its fields and (for an array)
+its elements. It works the same for locals, globals (`pub const`) and parameters (`fn f(const n: i32)`):
 
 ```
-fn swap(a: *i32, b: *i32) -> void {
+const limit: i32 = 10;        // never changes
+let count: i32 = 0;           // can change
+count = count + limit;        // fine
+limit = 20;                   // error: limit is constant (the fix-it offers `let`)
+```
+
+Pointers are raw, as in C: no ownership and no lifetimes, and they can be null. A pointer says
+whether you may write through it: `*const T` may only be read through, and `*mut T` may be written
+through.
+
+```
+fn read(p: *const i32) -> i32 { return *p; }
+fn swap(a: *mut i32, b: *mut i32) -> void {
     let t: i32 = *a;
     *a = *b;
     *b = t;
 }
 
-struct Node { value: i32, next: *Node }       // a struct can point to itself
+struct Node { value: i32, next: *mut Node }   // a struct can point to itself
 
 fn main() -> i32 {
     let x: i32 = 1;
     let y: i32 = 2;
     swap(&x, &y);                             // & takes the address of a variable,
-    return 0;                                 // an element (&a[2]) or a field (&p.y)
+    return read(&x);                          // an element (&a[2]) or a field (&p.y)
 }
 ```
 
+`&x` gives a `*mut` pointer to a `let` variable and a `*const` pointer to a `const` one. A writable
+pointer can be used where a read-only one is wanted, since that only gives up permission. The other
+way adds permission, so it has to be written: `p as *mut T`, which makes it visible in the code
+that you are writing through something that was declared read-only. The old spelling `*T` still
+works as `*mut T` and warns; `similang fix file.simi` rewrites it for you.
+
 `*p` reads or (on the left of `=`) writes what `p` points to; a field is reached through a
 pointer with `p.field`, and `p[i]` indexes raw memory from `p` with no length to check.
-Pointers of one type compare with `==` and `!=`, and `null` takes the pointer type it is
-used as. There is no pointer arithmetic: convert with `as usize` and back for that.
-`as` converts a pointer to another pointer type, or to and from a 64-bit integer, and a
-string literal to `*u8`. Taking the address of a local that outlives it is your problem;
-that check is not built yet.
+`*const` and `*mut` pointers to the same type compare with `==` and `!=`, and `null` takes the
+pointer type it is used as. There is no pointer arithmetic: convert with `as usize` and back for
+that. `as` converts a pointer to another pointer type, or to and from a 64-bit integer, and a
+string literal to `*const u8` (literals live in read-only memory, so never `*mut u8`). Taking the
+address of a local that outlives it is your problem; that check is not built yet.
 
 Every dereference checks for null and stops with the line number instead of crashing.
 That is the first of the named safety checks, on by default; `--disable-check null`
@@ -253,13 +273,13 @@ C functions are declared with `extern "C"` and called like any other. With them,
 `sizeof(T)` for the size of a type, the heap is available:
 
 ```
-extern "C" fn malloc(size: usize) -> *u8;
-extern "C" fn free(p: *u8) -> void;
+extern "C" fn malloc(size: usize) -> *mut u8;
+extern "C" fn free(p: *mut u8) -> void;
 
-struct Node { value: i32, next: *Node }
+struct Node { value: i32, next: *mut Node }
 
-fn push(head: *Node, v: i32) -> *Node {
-    let n: *Node = malloc(sizeof(Node)) as *Node;
+fn push(head: *mut Node, v: i32) -> *mut Node {
+    let n: *mut Node = malloc(sizeof(Node)) as *mut Node;
     n.value = v;
     n.next = head;
     return n;
@@ -269,7 +289,7 @@ fn push(head: *Node, v: i32) -> *Node {
 An extern declaration has no body, and its parameters and return type are limited to what
 has one layout on every ABI: `i32 u32 i64 u64 isize usize f32 f64`, pointers, and `void` as
 a return type. Small integers, bools, structs and enums are passed by pointer or widened
-(E0241). A string literal goes to a `*u8` parameter with `as *u8`. The declared function is
+(E0241). A string literal goes to a `*const u8` parameter with `as *const u8`. The declared function is
 found by the JIT in the running process and by the linker for an executable, so anything in
 libc works. There is no inline assembly yet. A `sizeof` follows the platform's alignment,
 so `sizeof(struct { i8, i64 })` is 16.
@@ -382,7 +402,7 @@ A type's arguments are worked out from the fields or payload, from the type the 
 as (a `let` with a declared type, a `return`, an assignment, a parameter), or written with `::<...>`,
 and the message for one nothing decides says what to write. Generic types nest
 (`Pair<Option<i32>, Pair<i32, i32>>`), can point to themselves (`struct Node<T> { value: T, next:
-*Node<T> }`), work across modules (`util::Pair<i32, i32>`, `util::Option::Some(3)`), and a pattern
+*mut Node<T> }`), work across modules (`util::Pair<i32, i32>`, `util::Option::Some(3)`), and a pattern
 names the enum without arguments: `Option::Some(v)` matches an `Option<i32>`. Each distinct set of
 arguments is its own type (`Pair<i32, i32>` and `Pair<i64, i64>` don't mix), built once. Constraints
 written on a type's parameters (`struct Range<T: Ordered>`) are checked wherever the type is used.

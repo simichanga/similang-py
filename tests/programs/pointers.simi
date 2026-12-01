@@ -1,17 +1,17 @@
 // Pointers: address-of, dereference, null, pointers inside structs, raw indexing.
 struct Node {
     value: i32,
-    next: *Node,
+    next: *mut Node,
 }
 
-fn push_front(head: **Node, node: *Node) -> void {
+fn push_front(head: *mut *mut Node, node: *mut Node) -> void {
     node.next = *head;
     *head = node;
 }
 
-fn length(list: *Node) -> i32 {
+fn length(list: *const Node) -> i32 {
     let n: i32 = 0;
-    let cur: *Node = list;
+    let cur: *const Node = list;
     while cur != null {
         n++;
         cur = cur.next;
@@ -19,11 +19,11 @@ fn length(list: *Node) -> i32 {
     return n;
 }
 
-fn reverse(list: *Node) -> *Node {
-    let prev: *Node = null;
-    let cur: *Node = list;
+fn reverse(list: *mut Node) -> *mut Node {
+    let prev: *mut Node = null;
+    let cur: *mut Node = list;
     while cur != null {
-        let following: *Node = cur.next;
+        let following: *mut Node = cur.next;
         cur.next = prev;
         prev = cur;
         cur = following;
@@ -31,8 +31,8 @@ fn reverse(list: *Node) -> *Node {
     return prev;
 }
 
-fn print_list(list: *Node) -> void {
-    let cur: *Node = list;
+fn print_list(list: *const Node) -> void {
+    let cur: *const Node = list;
     while cur != null {
         print("{} ", cur.value);
         cur = cur.next;
@@ -44,7 +44,7 @@ fn main() -> i32 {
     let a: Node = Node { value: 1, next: null };
     let b: Node = Node { value: 2, next: null };
     let c: Node = Node { value: 3, next: null };
-    let head: *Node = null;
+    let head: *mut Node = null;
     push_front(&head, &a);
     push_front(&head, &b);
     push_front(&head, &c);

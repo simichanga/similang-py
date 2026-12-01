@@ -7,48 +7,48 @@ error[E0239]: can't dereference i32: it isn't a pointer
   |                  only a pointer can be dereferenced
 
 error[E0238]: can't take the address of a value that isn't stored anywhere
- --> pointers.simi:6:19
+ --> pointers.simi:6:23
   |
-6 |     let q: *i32 = &(x + 1);
-  |                   ^^^^^^^^ no address
+6 |     let q: *mut i32 = &(x + 1);
+  |                       ^^^^^^^^ no address
   |
   = help: store it in a variable first, then take the variable's address
 
 error[E0238]: can't take the address of the whole array 'a'
- --> pointers.simi:7:19
+ --> pointers.simi:7:23
   |
-7 |     let r: *i32 = &a;
-  |                   ^^ an array isn't a single value
+7 |     let r: *mut i32 = &a;
+  |                       ^^ an array isn't a single value
   |
   = help: take the address of an element: &a[0]
 
-error[E0202]: variable 's' expects *u8, found *i32
- --> pointers.simi:8:18
+error[E0202]: variable 's' expects *mut u8, found *mut i32
+ --> pointers.simi:8:22
   |
-8 |     let s: *u8 = p;
-  |            ---   ^ expected *u8, found *i32
+8 |     let s: *mut u8 = p;
+  |            -------   ^ expected *mut u8, found *mut i32
   |            |
   |            expected due to this type
 
-error[E0203]: can't apply '<' to *i32 and *i32
+error[E0203]: can't apply '<' to *mut i32 and *mut i32
  --> pointers.simi:9:21
   |
 9 |     let t: bool = p < p;
-  |                   - ^ - *i32
+  |                   - ^ - *mut i32
   |                   | |
-  |                   | no '<' for *i32 and *i32
-  |                   *i32
+  |                   | no '<' for *mut i32 and *mut i32
+  |                   *mut i32
   |
   = help: pointers can only be compared with == and !=; convert with `as usize` for anything else
 
-error[E0203]: can't apply '+' to *i32 and {integer}
-  --> pointers.simi:10:21
+error[E0203]: can't apply '+' to *mut i32 and {integer}
+  --> pointers.simi:10:25
    |
-10 |     let u: *i32 = p + 1;
-   |                   - ^ - {integer}
-   |                   | |
-   |                   | no '+' for *i32 and {integer}
-   |                   *i32
+10 |     let u: *mut i32 = p + 1;
+   |                       - ^ - {integer}
+   |                       | |
+   |                       | no '+' for *mut i32 and {integer}
+   |                       *mut i32
    |
    = help: pointers can only be compared with == and !=; convert with `as usize` for anything else
 
@@ -63,13 +63,13 @@ error[E0203]: can't apply '==' to {null} and {null}
    |
    = help: pointers of the same type can be compared; convert one with `as` if the types differ
 
-error[E0232]: *i32 has no fields
+error[E0232]: *mut i32 has no fields
   --> pointers.simi:12:20
    |
 12 |     let w: i32 = p.field;
    |                  - ^^^^^ 'field' isn't a field
    |                  |
-   |                  this is *i32
+   |                  this is *mut i32
    |
    = help: only structs have fields
 

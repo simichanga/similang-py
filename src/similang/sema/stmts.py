@@ -88,7 +88,11 @@ class StmtMixin(CheckerBase):
             because = (stmt.type_span, "expected due to this type") if stmt.type_span.line else None
             stmt.init = self._coerce(stmt.init, stmt.declared, f"variable '{stmt.name}'", because)
         name_span = known(stmt.name_span, stmt.span)
-        stmt.sym = self.scopes.declare(A.Symbol(stmt.name, A.SymbolKind.LOCAL, stmt.declared, name_span))
+        stmt.sym = self.scopes.declare(
+            A.Symbol(
+                stmt.name, A.SymbolKind.LOCAL, stmt.declared, name_span, mutable=stmt.mutable, const_span=stmt.span
+            )
+        )
 
     def _match(self, stmt: A.Match) -> None:
         ty = self._expr(stmt.scrutinee)
@@ -192,6 +196,8 @@ class StmtMixin(CheckerBase):
 
     def _assign(self, stmt: A.Assign) -> None:
         target = self._place(stmt.target)
+        if target is not Type.ERROR:
+            self._require_writable(stmt.target, stmt.span)
         value_ty = self._expr_hint(stmt.value, target if stmt.op == "=" and target is not Type.ERROR else None)
         if target is Type.ERROR or value_ty is Type.ERROR:
             return

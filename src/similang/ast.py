@@ -40,6 +40,8 @@ class Symbol:
     param_spans: list[Span] = field(default_factory=list)  # where each parameter is declared
     public: bool = False  # usable from other modules
     generic: GenericInfo | None = None  # set for a generic function; the signature then mentions ParamTypes
+    mutable: bool = True  # a variable declared with let can be assigned to; one declared with const can't
+    const_span: Span = NO_SPAN  # where `const` was written, for the fix-it that turns it into `let`
 
     @property
     def is_variable(self) -> bool:
@@ -285,6 +287,7 @@ class Let(Stmt, ItemInfo):
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     type_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
+    mutable: bool = field(default=True, kw_only=True)  # false for `const name: T = value;`
 
 
 @dataclass(eq=False)
@@ -361,6 +364,7 @@ class Param:
     span: Span
     type_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
+    mutable: bool = field(default=True, kw_only=True)  # false for `fn f(const x: T)`
 
 
 @dataclass(eq=False)

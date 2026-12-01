@@ -134,7 +134,7 @@ class DeclMixin(CheckerBase):
                     "use *u8 for a pointer to raw bytes"
                 )
                 return Type.ERROR
-            return Type.ERROR if inner is Type.ERROR else PointerType(inner)
+            return Type.ERROR if inner is Type.ERROR else PointerType(inner, ty.mutable)
         if not isinstance(ty, NamedType):
             return ty
         if ty.module is None and ty.name in self.type_args:
@@ -341,7 +341,17 @@ class DeclMixin(CheckerBase):
             because = (let.type_span, "expected due to this type") if let.type_span.line else None
             let.init = self._coerce(let.init, let.declared, f"global '{let.name}'", because)
         span = known(let.name_span, let.span)
-        let.sym = self.scopes.declare(A.Symbol(let.name, A.SymbolKind.GLOBAL, let.declared, span, public=let.public))
+        let.sym = self.scopes.declare(
+            A.Symbol(
+                let.name,
+                A.SymbolKind.GLOBAL,
+                let.declared,
+                span,
+                public=let.public,
+                mutable=let.mutable,
+                const_span=let.span,
+            )
+        )
         let.name = let.sym.name = mangle(let.module, let.name)
 
     def _check_storable(self, ty: Ty, span: Span, *, param: bool = False) -> None:
@@ -447,7 +457,7 @@ class DeclMixin(CheckerBase):
         self.scopes.push()
         for p in fn.params:
             self._check_storable(p.ty, known(p.type_span, p.span), param=True)
-            p.sym = self.scopes.declare(A.Symbol(p.name, A.SymbolKind.PARAM, p.ty, p.span))
+            p.sym = self.scopes.declare(A.Symbol(p.name, A.SymbolKind.PARAM, p.ty, p.span, mutable=p.mutable))
         self._block(fn.body, new_scope=False)
         self.scopes.pop()
         if fn.ret is not Type.VOID and not always_returns(fn.body):

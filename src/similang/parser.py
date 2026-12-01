@@ -62,7 +62,7 @@ ASSIGN_OPS = {
     T.SHR_ASSIGN: ">>=",
 }
 
-STATEMENT_STARTS = {T.LET, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, T.LBRACE, T.MATCH}
+STATEMENT_STARTS = {T.LET, T.CONST, T.IF, T.WHILE, T.FOR, T.RETURN, T.BREAK, T.CONTINUE, T.LBRACE, T.MATCH}
 
 # punctuation that is safe to suggest adding when it is missing
 INSERTABLE = {T.SEMICOLON: ";", T.RPAREN: ")", T.RBRACKET: "]", T.RBRACE: "}"}
@@ -151,7 +151,9 @@ class Parser:
     def _sync_item(self) -> None:
         depth = 0
         while not self._at(T.EOF):
-            if depth == 0 and self._at(T.FN, T.LET, T.STRUCT, T.ENUM, T.EXTERN, T.IMPORT, T.PUB, T.CONSTRAINT, T.IMPL):
+            if depth == 0 and self._at(
+                T.FN, T.LET, T.CONST, T.STRUCT, T.ENUM, T.EXTERN, T.IMPORT, T.PUB, T.CONSTRAINT, T.IMPL
+            ):
                 return
             if self._at(T.LBRACE):
                 depth += 1
@@ -181,7 +183,7 @@ class Parser:
                 item: A.Item
                 if self._at(T.FN):
                     item = self._function()
-                elif self._at(T.LET):
+                elif self._at(T.LET, T.CONST):
                     item = self._let()
                 elif self._at(T.STRUCT):
                     item = self._struct()
@@ -223,8 +225,20 @@ class Parser:
 
     def _type(self) -> Ty:
         """int | float | bool | str | void | [T; N] | [T] (parameters only)."""
-        if self._accept(T.STAR):
-            return PointerType(self._type())
+        if self._at(T.STAR):
+            star = self._advance()
+            if self._accept(T.CONST):
+                mutable = False
+            elif self._accept(T.MUT):
+                mutable = True
+            else:  # the old spelling, still accepted as *mut for now
+                mutable = True
+                self.diags.warning("a pointer type should say const or mut", star.span, "W0005").primary(
+                    "write *mut T, or *const T for a read-only pointer"
+                ).suggest(star.span.after(), "mut ", "say that it can be written through: *mut T").help(
+                    "*const T may only be read through; *mut T may be written through"
+                )
+            return PointerType(self._type(), mutable)
         if self._accept(T.LBRACKET):
             elem_tok = self._expect(T.TYPE, "an element type")
             length = None
@@ -488,10 +502,11 @@ class Parser:
         params: list[A.Param] = []
         if not self._at(T.RPAREN):
             while True:
+                const_tok = self._accept(T.CONST)
                 pname = self._expect(T.IDENT, "parameter name")
                 self._expect(T.COLON, "':' after parameter name")
                 ty, ty_span = self._type_and_span()
-                params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span))
+                params.append(A.Param(pname.text, ty, pname.span, type_span=ty_span, mutable=const_tok is None))
                 if not self._accept(T.COMMA):
                     break
         self._expect(T.RPAREN, "')'")
@@ -531,7 +546,7 @@ class Parser:
 
     def _statement(self) -> A.Stmt:
         match self.tok.kind:
-            case T.LET:
+            case T.LET | T.CONST:
                 return self._let()
             case T.IF:
                 return self._if()
@@ -564,7 +579,9 @@ class Parser:
                 return stmt
 
     def _let(self, terminated: bool = True) -> A.Let:
-        start = self._expect(T.LET, "'let'")
+        if not self._at(T.LET, T.CONST):
+            self._expect(T.LET, "'let' or 'const'")
+        start = self._advance()
         name = self._expect(T.IDENT, "variable name")
         self._expect(T.COLON, "':' and a type after the variable name")
         declared, type_span = self._type_and_span()
@@ -572,7 +589,15 @@ class Parser:
         init = self._expression()
         if terminated:
             self._expect(T.SEMICOLON, "';'")
-        return A.Let(start.span, name.text, declared, init, name_span=name.span, type_span=type_span)
+        return A.Let(
+            start.span,
+            name.text,
+            declared,
+            init,
+            name_span=name.span,
+            type_span=type_span,
+            mutable=start.kind is T.LET,
+        )
 
     def _match(self) -> A.Match:
         start = self._expect(T.MATCH, "'match'")
@@ -657,7 +682,7 @@ class Parser:
         start = self._expect(T.FOR, "'for'")
         self._expect(T.LPAREN, "'(' after 'for'")
         init: A.Let | A.Assign | A.ExprStmt | None = None
-        if self._at(T.LET):
+        if self._at(T.LET, T.CONST):
             init = self._let(terminated=False)
         elif not self._at(T.SEMICOLON):
             init = self._simple()

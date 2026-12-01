@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from similang import ast as A
 from similang.diagnostics import UNTIL_EOL, Diagnostic, Span
-from similang.sema.base import CheckerBase, known, show
+from similang.sema.base import CheckerBase, known, place_root, show
 from similang.sema.format import check_printf
 from similang.sema.names import similar_name
 from similang.sema.printing import check_print
@@ -128,6 +128,16 @@ class ExprMixin(CheckerBase):
     @staticmethod
     def _conversion_help(diag: Diagnostic, expr: A.Expr, target: Ty) -> None:
         found = expr.ty
+        if (
+            isinstance(found, PointerType)
+            and isinstance(target, PointerType)
+            and found.pointee == target.pointee
+            and target.mutable
+            and not found.mutable
+        ):
+            diag.help("a *const pointer can't become *mut by itself; adding write permission must be spelled out")
+            diag.suggest(expr.span.after(), f" as {target}", "convert it explicitly")
+            return
         if isinstance(target, ParamType) and isinstance(found, Type) and found.is_literal:
             diag.help(
                 f"a literal can't have the generic type {target}, since its range isn't known; "
@@ -247,6 +257,51 @@ class ExprMixin(CheckerBase):
             return Type.ERROR
         return Type.USIZE
 
+    def _write_block(self, place: A.Expr) -> tuple[str, A.Symbol | None] | None:
+        """Why `place` can't be written to, or None if it can: ("binding", the const variable) or ("pointer", None)."""
+        if isinstance(place, A.Name):
+            sym = place.sym
+            return ("binding", sym) if sym is not None and not sym.mutable else None
+        if isinstance(place, A.Deref):
+            ptr = place.operand.ty
+            return ("pointer", None) if isinstance(ptr, PointerType) and not ptr.mutable else None
+        if isinstance(place, A.FieldAccess):
+            ptr = place.obj.ty
+            if isinstance(ptr, PointerType):
+                return ("pointer", None) if not ptr.mutable else None
+            return self._write_block(place.obj)
+        if isinstance(place, A.Index):
+            ptr = place.array.ty
+            if isinstance(ptr, PointerType):
+                return ("pointer", None) if not ptr.mutable else None
+            return self._write_block(place.array)
+        return None
+
+    def _require_writable(self, place: A.Expr, span: Span) -> None:
+        """Report an assignment (or ++ or --) to something constant, or through a pointer that is *const."""
+        why = self._write_block(place)
+        if why is None:
+            return
+        kind, sym = why
+        root = place_root(place)
+        if kind == "binding":
+            assert sym is not None
+            name = root.name if root is not None else sym.name
+            diag = self.error("E0261", f"can't change '{name}': it was declared with const", span).primary(
+                "this assigns to a constant"
+            )
+            diag.secondary(sym.span, f"'{name}' is declared const here")
+            if sym.const_span.line and sym.kind is not A.SymbolKind.PARAM:
+                keyword = Span(sym.const_span.line, sym.const_span.col, 5, sym.const_span.file)
+                diag.suggest(keyword, "let", "declare it with let if it needs to change")
+            else:
+                diag.help("remove `const` from the declaration if it needs to change")
+        else:
+            self.error("E0262", "can't write through a *const pointer", span).primary("this pointer is read-only").help(
+                "use *mut T for a pointer that may be written through, "
+                "or convert it explicitly if you really mean to: `p as *mut T`"
+            )
+
     def _addr_of(self, e: A.AddrOf) -> Ty:
         operand = e.operand
         if isinstance(operand, A.Name):
@@ -264,7 +319,7 @@ class ExprMixin(CheckerBase):
                 "no address"
             ).help("store it in a variable first, then take the variable's address")
             return Type.ERROR
-        return Type.ERROR if ty is Type.ERROR else PointerType(ty)
+        return Type.ERROR if ty is Type.ERROR else PointerType(ty, self._write_block(operand) is None)
 
     def _deref(self, e: A.Deref) -> Ty:
         ty = self._expr(e.operand)
@@ -281,8 +336,8 @@ class ExprMixin(CheckerBase):
     def _pointer_operands(self, e: A.Binary, lt: Ty, rt: Ty) -> Ty:
         """== and != on pointers (and null); nothing else is allowed on them."""
         if e.op in EQUALITY:
-            if isinstance(lt, PointerType) and lt == rt:
-                return Type.BOOL
+            if isinstance(lt, PointerType) and isinstance(rt, PointerType) and lt.pointee == rt.pointee:
+                return Type.BOOL  # *const and *mut of the same type can be compared
             if isinstance(lt, PointerType) and rt is Type.NULL_LIT:
                 e.right.ty = lt
                 return Type.BOOL
@@ -469,6 +524,8 @@ class ExprMixin(CheckerBase):
                 return self._cast(e)
             case A.IncDec():
                 ty = self._place(e.target)
+                if ty is not Type.ERROR:
+                    self._require_writable(e.target, e.span)
                 if isinstance(ty, ParamType):
                     return ty if self._require(ty.name, "arith", e.span, f"'{e.op}'") else Type.ERROR
                 if ty is not Type.ERROR and not (isinstance(ty, Type) and (ty.is_integer or ty.is_float)):
@@ -702,7 +759,7 @@ class ExprMixin(CheckerBase):
         if isinstance(src, PointerType):
             return isinstance(dst, PointerType) or dst in wide
         if isinstance(dst, PointerType):
-            return src in wide or (src is Type.STR and dst == PointerType(Type.U8))
+            return src in wide or (src is Type.STR and dst == PointerType(Type.U8, False))
         return False
 
     def _call(self, e: A.Call) -> Ty:

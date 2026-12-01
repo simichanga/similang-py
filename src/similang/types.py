@@ -167,12 +167,17 @@ class NamedType:
 
 @dataclass(frozen=True)
 class PointerType:
-    """*T: the address of a T. Raw, like C's: no ownership, and it can be null."""
+    """*const T or *mut T: the address of a T. Raw, like C's: no ownership, and it can be null.
+
+    `*const T` may be read through and `*mut T` may be written through. A `*mut T` can be used where a
+    `*const T` is wanted, since that only gives up permission; the other way needs an explicit `as`.
+    """
 
     pointee: Ty
+    mutable: bool
 
     def __str__(self) -> str:
-        return f"*{self.pointee}"
+        return f"*{'mut' if self.mutable else 'const'} {self.pointee}"
 
     is_numeric = False
     is_literal = False
@@ -208,6 +213,9 @@ def implicitly_converts(src: Ty, dst: Ty) -> bool:
     and nothing between numeric types. Literals are settled separately, by context."""
     if Type.ERROR in (src, dst) or src == dst:
         return True
+    if isinstance(src, PointerType) and isinstance(dst, PointerType):
+        # a writable pointer can stand in for a read-only one: that only gives up permission
+        return src.pointee == dst.pointee and src.mutable and not dst.mutable
     return (
         isinstance(src, ArrayType) and isinstance(dst, ArrayType) and src.element is dst.element and dst.length is None
     )

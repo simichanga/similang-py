@@ -86,6 +86,8 @@ class T(Enum):
     PUB = auto()
     CONSTRAINT = auto()
     IMPL = auto()
+    CONST = auto()
+    MUT = auto()
     SIZEOF = auto()
     MATCH = auto()
 
@@ -117,6 +119,8 @@ KEYWORDS: dict[str, T] = {
     "pub": T.PUB,
     "constraint": T.CONSTRAINT,
     "impl": T.IMPL,
+    "const": T.CONST,
+    "mut": T.MUT,
     "sizeof": T.SIZEOF,
     "match": T.MATCH,
 }

@@ -1,13 +1,13 @@
 fn main() -> i32 {
     let x: i32 = 5;
     let a: [i32; 2] = [1, 2];
-    let p: *i32 = &x;
+    let p: *mut i32 = &x;
     let n: i32 = *x;
-    let q: *i32 = &(x + 1);
-    let r: *i32 = &a;
-    let s: *u8 = p;
+    let q: *mut i32 = &(x + 1);
+    let r: *mut i32 = &a;
+    let s: *mut u8 = p;
     let t: bool = p < p;
-    let u: *i32 = p + 1;
+    let u: *mut i32 = p + 1;
     let v: bool = null == null;
     let w: i32 = p.field;
     return 0;

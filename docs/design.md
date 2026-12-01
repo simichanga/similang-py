@@ -25,7 +25,7 @@ Made with the project owner (marked "owner") or by the implementer (marked
 
 | Area | Decision | Who |
 | --- | --- | --- |
-| Memory model | Raw pointers `*T` with C semantics, plus references `&T` and `&mut T` checked by a simple lexical borrow check in the safety checker. Heap through a standard-library allocator built on `extern` malloc/free. No garbage collector and no destructors in the first version. | owner |
+| Memory model | Explicit and teachable, not Rust-strict. Raw pointers `*const T` and `*mut T` (**shipped**), no borrow checker (decided; this replaces the earlier plan for `&T`/`&mut T` references). `const` bindings (**shipped**). Copying and moving of structs, enums and arrays written out as `copy x` / `move x`, with use after a move a compile error, and an escape check for pointers to locals (planned; see the next section). Heap through a standard-library allocator built on `extern` malloc/free. No garbage collector and no destructors: a move is a compile-time guarantee, nothing is freed for you. | owner |
 | Enums | Tagged unions that can carry data, with a `match` expression. Needed for `Option` and `Result` in the standard library. | owner |
 | Integers | `i8 i16 i32 i64 u8 u16 u32 u64`, plus `isize` and `usize` for pointer-sized values and `f32`, `f64` for floats. **Shipped.** | owner (family), default (`isize`, `usize`, `f32`, `f64`) |
 | Aliases | `byte` is an alias of `u8`; `bit` is an alias of `bool`. **Shipped.** | owner |
@@ -63,12 +63,42 @@ fixed-point struct, joins in by defining those functions, and gets all of
 `std.num` for free. Until then the compiler builtins stand in for the module and
 become the reference its tests are checked against.
 
+## Memory model
+
+similang is meant to show how a computer handles memory, with nothing happening behind the
+programmer's back, and without Rust-style strictness: no lifetime annotations, no borrow checker,
+and errors that say what to write instead. The rules, decided with the owner:
+
+- **Changeable or constant is written down.** `let` declares a variable that can change and
+  `const` one that can't, for locals, globals and parameters. (Shipped.)
+- **Pointers say whether they can be written through.** `*const T` and `*mut T`. A `*mut` can be
+  used where a `*const` is wanted; adding write permission is `as *mut T`. `&x` takes its
+  permission from the variable. A string literal is only ever a `*const u8`. A bare `*T` is the
+  deprecated spelling of `*mut T`; `similang fix` rewrites it. (Shipped.)
+- **Copying and moving are written down, for structs, enums and arrays.** A number, a bool or a
+  pointer fits in a machine register, so it simply copies. Anything bigger, when it comes from a
+  variable, field, element or dereference, is written `copy x` or `move x`; a freshly built value
+  (a struct literal, a call result) needs neither. `copy` duplicates the memory and leaves the
+  original alone. `move` also marks the original as moved-from, and using it afterwards is a
+  compile error until it is assigned again, with the move site shown and `copy` offered. `move`
+  works only on whole local variables and parameters. A pattern binding in a `match` always copies
+  the payload out, the one documented exception. In generic code a type parameter with no built-in
+  constraint counts as big, since it might be a struct. (Planned, in this order: the `copy` and
+  `move` syntax with warnings and a fixer, then the move checker.)
+- **Pointers to locals can't escape.** The compiler refuses to return, or to store into a global or
+  through a pointer, an address of a local variable or parameter, tracking what a pointer holds as
+  the function runs (so reassigning it clears the problem). It can't see everything, for example a
+  callee that keeps a pointer it was handed. (Planned.)
+- **No destructors.** Nothing is freed automatically; `move` is a compile-time guarantee against
+  using or freeing something twice, not a cleanup. There is no garbage collector.
+
 ## Safety checker
 
 Status: the `null` check is built (every pointer dereference, with a run-time message and
 line number; `--disable-check null` removes it from the IR, and a test proves that).
-Bounds checks on arrays are always on and not yet switchable; `overflow`, `uninit` and
-`borrow` are not built.
+Bounds checks on arrays are always on and not yet switchable; `overflow` is not built, and
+`uninit` and `borrow` are no longer planned (variables must be initialised, and there is no
+borrow checker).
 
 A separate pass with named checks: `bounds`, `null`, `overflow`, `uninit`,
 `borrow`. All are on by default. Each can be turned off per function or block

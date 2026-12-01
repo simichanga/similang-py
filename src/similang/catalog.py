@@ -340,6 +340,20 @@ the type `Self`, because a call picks its impl from its arguments. Arrays can't 
     "E0260": """A function a constraint doesn't have.
 
 `Shape::area(x)` calls a function listed in `constraint Shape { ... }`. Check the name there.""",
+    "E0261": """Changing something declared const.
+
+    const limit: i32 = 10;
+    limit = 20;                // error: limit is constant
+    let count: i32 = 0;        // let makes a variable that can change
+    count = 20;                // fine
+
+A `const` variable, parameter or global can be read and copied but never assigned to, including its
+fields (`const p: Point` means `p.x = 1` is an error) and the elements of a const array.""",
+    "E0262": """Writing through a pointer that is read-only.
+
+A `*const T` can only be read through. A `*mut T` may be written through, and can be given to code
+that expects a `*const T` without any ceremony. Going the other way adds permission, so it has to be
+written: `p as *mut T`.""",
     "E0223": """A print or println template is malformed.
 
 The first argument must be a string literal. Placeholders are `{}` or `{:spec}`; write
@@ -407,6 +421,13 @@ Numbers print with `{}`, hex with `{:x}`, widths and precision as in `{:8.3}`.""
     "W0004": """A match arm that can never run.
 
 An earlier arm, or an earlier `_`, already handles every case this pattern could match.""",
+    "W0005": """A pointer type without const or mut.
+
+    let p: *i32 = &x;          // old spelling: still accepted, as *mut
+    let p: *mut i32 = &x;      // can be written through
+    let q: *const i32 = &x;    // read-only
+
+Say which, so it is clear whether the pointer can change what it points to.""",
     "W0002": """An expression's result is never used.
 
     1 + 2;     // computes a value and throws it away
