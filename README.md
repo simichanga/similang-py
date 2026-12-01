@@ -370,11 +370,11 @@ fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {
 }
 
 fn main() -> i32 {
-    let p: Pair<i32, f64> = Pair { first: 1, second: 2.5 };      // arguments from the declared type
-    let q = Pair { first: 1 as i32, second: 2.5 };               // ...or from the fields
-    let n: Option<i64> = Option::None;                           // ...or from what the value is wanted as
-    let m = Option::<u8>::Some(7);                               // ...or written out: Option::<u8>::None
-    return unwrap_or(Option::Some(3), 0);
+    let p: Pair<i32, f64> = Pair { first: 1, second: 2.5 };   // arguments from the declared type
+    let n: Option<i64> = Option::None;                        // ...or from what the value is wanted as
+    let m: Option<u8> = Option::<u8>::Some(7);                // ...or written out with ::<...>
+    let k: i32 = unwrap_or(Option::Some(3), 0);               // ...or from the other arguments
+    return k;
 }
 ```
 
