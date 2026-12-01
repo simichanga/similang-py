@@ -465,9 +465,11 @@ checked when the program runs, and fails with the index and the line.""",
 
 Globals are set up before the program starts, so their initial value must be a literal.
 Compute anything else at the start of `main`.""",
-    "E0218": """A whole array can't be assigned.
+    "E0218": """An array view can't be assigned.
 
-Assign its elements one at a time, in a loop if need be.""",
+An array parameter `[T]` is a view of the caller's array, so it has no storage of its own to overwrite.
+Assign its elements one at a time (`a[0] = ...`). An array variable, on the other hand, can be
+overwritten whole: `a = copy b;` or `a = move b;`.""",
     "E0219": """A type that can't be used here.
 
 `void` is only a return type, array variables need a length (`[int; 8]`), array

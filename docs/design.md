@@ -86,11 +86,13 @@ and errors that say what to write instead. The rules, decided with the owner:
   constraint counts as big, since it might be a struct. (The `copy` and `move` syntax, the
   check that big values say which, `similang fix` and E0263 are shipped. The move checker, a dataflow
   pass that makes use after a move an error, is shipped too.)
-- **Arrays hold any sized type.** Numbers, bools, pointers, structs and enums (shipped; arrays of
-  arrays and struct-holding global arrays wait). An array parameter `[T]` is a lent view; a view
+- **Arrays hold any sized type.** Numbers, bools, pointers, structs and enums and arrays of a fixed length
+  (shipped; struct-holding and nested global arrays wait). An array parameter `[T]` is a lent view; a view
   written `const a: [T]` can't be written through, and a constant array can only be lent to a
   `const` parameter (E0268). A whole array is duplicated or handed over with `copy a` / `move a`,
-  the same words and the same move checker as structs; lending to a function needs neither.
+  the same words and the same move checker as structs, in a declaration or an assignment (`a = copy b`);
+  lending to a function needs neither. An array of arrays is indexed one level at a time with a bounds
+  check at each.
 - **Pointers to locals can't escape.** The compiler refuses to return, or to store into a global or
   through a pointer, an address of a local variable or parameter, tracking what a pointer holds as
   the function runs (so reassigning it clears the problem). It can't see everything, for example a

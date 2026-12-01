@@ -48,23 +48,82 @@ class ArrayMixin(CodeGenBase):
         zero = ir.Constant(I32, 0)
         base = self.b.gep(slot, [zero, zero], inbounds=True)
         length = ir.Constant(I32, decl.length)
-        init = stmt.init
+        self._init_into(base, decl, stmt.init)
+        return ArrayStorage(base, length)
+
+    def _init_into(self, base: ir.Value, decl: ArrayType, init: A.Expr) -> None:
+        """Fill the array whose element 0 is at `base` from a literal, a repeat, or another array."""
+        assert decl.length is not None
         while isinstance(init, A.Transfer):
             init = init.operand
-        if isinstance(init, A.Name):  # copy or move of a whole array: the elements are duplicated
-            assert init.sym is not None
-            source = self.values[init.sym]
-            assert isinstance(source, ArrayStorage)
-            whole = ir.PointerType(ir.ArrayType(self._lltype(decl.element), decl.length))
-            self.b.store(self.b.load(self.b.bitcast(source.base, whole)), self.b.bitcast(base, whole))
+        if isinstance(init, A.Name | A.Index):  # copy or move of a whole array: the elements are duplicated
+            self._copy_array(base, init, decl)
         elif isinstance(init, A.ArrayLit):
             for i, el in enumerate(init.elements):
-                value = self._expr(el)
-                self.b.store(value, self.b.gep(base, [ir.Constant(I32, i)], inbounds=True))
+                if isinstance(decl.element, ArrayType):  # a row is built in place
+                    self._init_element(self.b.gep(base, [ir.Constant(I32, i)], inbounds=True), el, decl.element)
+                else:  # the value first, then where it goes
+                    value = self._expr(el)
+                    self.b.store(value, self.b.gep(base, [ir.Constant(I32, i)], inbounds=True))
         else:
             assert isinstance(init, A.ArrayRepeat)
-            self._fill(base, length, self._expr(init.value))
-        return ArrayStorage(base, length)
+            length = ir.Constant(I32, decl.length)
+            if isinstance(decl.element, ArrayType):  # build the first row, then copy it into the others
+                self._init_element(base, init.value, decl.element)
+                self._copy_rows(base, length, decl.element)
+            else:
+                self._fill(base, length, self._expr(init.value))
+
+    def _init_element(self, slot: ir.Value, value: A.Expr, elem: Ty) -> None:
+        """Store one element at `slot`: an array element is built in place, anything else is evaluated and stored."""
+        if isinstance(elem, ArrayType):
+            if isinstance(value, A.ArrayLit | A.ArrayRepeat):
+                zero = ir.Constant(I32, 0)
+                self._init_into(self.b.gep(slot, [zero, zero], inbounds=True), elem, value)
+            else:
+                self._copy_array(slot, value, elem)
+        else:
+            self.b.store(self._expr(value), slot)
+
+    def _copy_rows(self, base: ir.Value, length: ir.Value, row: ArrayType) -> None:
+        """Copy row 0 of an array of arrays into every other row."""
+        i = self._alloca(Type.INT, "rows.i")
+        self.b.store(ir.Constant(I32, 1), i)
+        cond_bb = self.b.append_basic_block("rows.cond")
+        body_bb = self.b.append_basic_block("rows.body")
+        end_bb = self.b.append_basic_block("rows.end")
+        self.b.branch(cond_bb)
+        self.b.position_at_end(cond_bb)
+        idx = self.b.load(i)
+        self.b.cbranch(self.b.icmp_signed("<", idx, length), body_bb, end_bb)
+        self.b.position_at_end(body_bb)
+        first = self.b.load(base)
+        self.b.store(first, self.b.gep(base, [idx], inbounds=True))
+        self.b.store(self.b.add(idx, ir.Constant(I32, 1)), i)
+        self.b.branch(cond_bb)
+        self.b.position_at_end(end_bb)
+
+    def _array_storage(self, e: A.Expr) -> ArrayStorage:
+        """The base pointer and length of an array: a variable, or an element of an array of arrays."""
+        while isinstance(e, A.Transfer):
+            e = e.operand
+        if isinstance(e, A.Name):
+            assert e.sym is not None
+            storage = self.values[e.sym]
+            assert isinstance(storage, ArrayStorage)
+            return storage
+        assert isinstance(e, A.Index) and isinstance(e.ty, ArrayType) and e.ty.length is not None
+        zero = ir.Constant(I32, 0)
+        return ArrayStorage(
+            self.b.gep(self._element_ptr(e), [zero, zero], inbounds=True), ir.Constant(I32, e.ty.length)
+        )
+
+    def _copy_array(self, dest_base: ir.Value, source: A.Expr, ty: ArrayType) -> None:
+        """Duplicate the whole array `source` (a variable, perhaps under `copy` or `move`) into `dest_base`."""
+        assert ty.length is not None
+        storage = self._array_storage(source)
+        whole = ir.PointerType(ir.ArrayType(self._lltype(ty.element), ty.length))
+        self.b.store(self.b.load(self.b.bitcast(storage.base, whole)), self.b.bitcast(dest_base, whole))
 
     def _pack(self, lit: A.ArrayLit) -> list[ir.Value]:
         """The arguments of a variadic call, copied into a temporary array: the base pointer and the length."""
@@ -99,8 +158,11 @@ class ArrayMixin(CodeGenBase):
 
     def _element_ptr(self, ix: A.Index) -> ir.Value:
         """Address of a[i], after checking i against the length."""
-        assert ix.array.sym is not None
-        storage = self.values[ix.array.sym]
+        if isinstance(ix.array, A.Index):  # a[i][j]: the row first, then the element in it
+            storage: ir.Value | ArrayStorage = self._array_storage(ix.array)
+        else:
+            assert ix.array.sym is not None
+            storage = self.values[ix.array.sym]
         index_ty = ix.index.ty
         assert isinstance(index_ty, Type) and index_ty.is_integer
         b = self.b

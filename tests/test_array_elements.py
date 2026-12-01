@@ -71,7 +71,6 @@ def test_a_generic_struct_in_an_array(run: RunFn) -> None:
 
 
 UNSUPPORTED = [
-    ("let a: [[i32; 2]; 2] = [[1, 2], [3, 4]];", "arrays of arrays aren't supported yet"),
     ('let a: [str; 2] = ["a", "b"];', "arrays of str aren't supported"),
     ("let a: [void; 2] = [0; 2];", "arrays of void aren't supported"),
 ]

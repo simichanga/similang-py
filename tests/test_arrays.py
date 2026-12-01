@@ -68,7 +68,7 @@ def test_array_syntax_parses() -> None:
 
 
 def test_array_syntax_errors() -> None:
-    assert any("only array variables can be indexed" in e for e in parse_errors("fn f() -> void { a[1][2] = 3; }"))
+    assert any("only array variables can be indexed" in e for e in parse_errors("fn f() -> void { g()[1] = 3; }"))
     assert any("at least one element" in e for e in parse_errors("fn f() -> void { let a: [int; 1] = []; }"))
     assert any("expected the array length" in e or "expected 'int'" in e or "length" in e for e in
                parse_errors("fn f() -> void { let a: [int; x] = [1]; }"))  # fmt: skip
@@ -98,7 +98,7 @@ def test_array_syntax_errors() -> None:
         (in_main("let a: [int; 3] = [0; 3]; a[-1] = 0;"), "index -1 is out of bounds for an array of length 3"),
         (
             in_main("let a: [int; 3] = [0; 3]; let b: [int; 3] = [1; 3]; a = b;"),
-            "'a' is an array; assign to its elements",
+            "an array is copied here, so say how",
         ),
         (in_main("let a: [int; 3] = [0; 3]; let s: int = a;"), "variable 's' expects i32, found [i32; 3]"),
         (in_main("let a: [int; 3] = [0; 3]; let s: int = a + 1;"), "can't apply '+' to [i32; 3] and {integer}"),

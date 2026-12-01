@@ -1,0 +1,43 @@
+struct P { x: i32, y: i32 }
+
+fn row_sum(const r: [i32]) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < len(r) { s += r[i]; i += 1; }
+    return s;
+}
+fn grid_sum(const g: [[i32; 3]]) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < len(g) { s += row_sum(g[i]); i += 1; }
+    return s;
+}
+
+fn main() -> i32 {
+    let m: [[i32; 3]; 2] = [[1, 2, 3], [4, 5, 6]];
+    m[1][2] = 60;
+    println("{} {} {}", m[0][1], m[1][2], len(m[0]));
+    println("{} {}", row_sum(m[0]), grid_sum(m));
+    let zeros: [[i32; 2]; 3] = [[0; 2]; 3];
+    zeros[2][1] = 9;
+    println("{} {} {}", zeros[0][0], zeros[1][1], zeros[2][1]);
+    let r: [i32; 3] = copy m[1];
+    r[0] = 99;
+    m[0] = copy r;
+    println("{} {} {}", m[0][0], m[1][0], r[0]);
+    let a: [i32; 3] = [7, 8, 9];
+    let n: [[i32; 3]; 2] = [copy a, [1, 1, 1]];
+    println("{} {}", n[0][2], n[1][0]);
+    let b: [i32; 3] = [0; 3];
+    b = copy a;
+    let c: [i32; 3] = [5; 3];
+    c = move a;
+    println("{} {} {}", b[1], c[2], len(n));
+    let ps: [[P; 2]; 2] = [[P { x: 1, y: 2 }, P { x: 3, y: 4 }], [P { x: 5, y: 6 }, P { x: 7, y: 8 }]];
+    ps[1][0].x = 50;
+    println("{} {}", ps[1][0].x, ps[0][1].y);
+    let p: *mut i32 = &m[1][1];
+    *p = 55;
+    println("{}", m[1][1]);
+    return 0;
+}

@@ -27,10 +27,8 @@ def mangle(module: str, name: str) -> str:
 
 def place_root(e: A.Expr) -> A.Name | None:
     """The variable a place such as `a`, `a[i]` or `p.q.x` ultimately belongs to, if there is one."""
-    while isinstance(e, A.FieldAccess):
-        e = e.obj
-    if isinstance(e, A.Index):
-        return e.array
+    while isinstance(e, A.FieldAccess | A.Index):
+        e = e.obj if isinstance(e, A.FieldAccess) else e.array
     return e if isinstance(e, A.Name) else None
 
 
@@ -178,6 +176,10 @@ class CheckerBase:
         raise NotImplementedError
 
     def _check_lent_arrays(self, e: A.Call, sym: A.Symbol, shown: str) -> None:
+        raise NotImplementedError
+
+    @staticmethod
+    def _is_place(e: A.Expr) -> bool:
         raise NotImplementedError
 
     def _unwrap_spread(self, e: A.Call, sym: A.Symbol | None) -> bool:

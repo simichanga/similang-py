@@ -26,6 +26,15 @@ from similang.types import (
 )
 
 
+def _inner_length(ty: Ty) -> int:
+    """How many scalars-or-elements one element of an array holds: 1, or the product of nested lengths."""
+    count = 1
+    while isinstance(ty, ArrayType) and ty.length is not None:
+        count *= ty.length
+        ty = ty.element
+    return count
+
+
 class DeclMixin(CheckerBase):
     def check(self, program: A.Program) -> None:
         self.scopes.push()
@@ -373,13 +382,15 @@ class DeclMixin(CheckerBase):
             )
         elif isinstance(ty, ArrayType):
             if not self._element_ok(ty.element):
-                nested = isinstance(ty.element, ArrayType)
+                view = isinstance(ty.element, ArrayType)
                 self.error(
                     "E0219",
-                    "arrays of arrays aren't supported yet" if nested else f"arrays of {ty.element} aren't supported",
+                    "an array element can't be an array view" if view else f"arrays of {ty.element} aren't supported",
                     span,
                 ).primary(f"can't have an array of {ty.element}").help(
-                    "array elements are numbers, bools, pointers, structs and enums"
+                    "give the inner arrays a length, as in [[i32; 3]; 4]"
+                    if view
+                    else "array elements are numbers, bools, pointers, structs, enums and arrays"
                 )
             elif param and ty.length is not None:
                 self.error("E0219", f"array parameters are written [{ty.element}], without a length", span).primary(
@@ -395,6 +406,8 @@ class DeclMixin(CheckerBase):
     @staticmethod
     def _element_ok(ty: Ty) -> bool:
         """What an array can hold: numbers, bools, pointers, structs, enums (and, in generic code, a type parameter)."""
+        if isinstance(ty, ArrayType):  # an array of arrays: the inner ones have a length of their own
+            return ty.length is not None and DeclMixin._element_ok(ty.element)
         return (isinstance(ty, Type) and ty in STORABLE) or isinstance(
             ty, PointerType | StructType | EnumType | ParamType
         )
@@ -413,14 +426,15 @@ class DeclMixin(CheckerBase):
             sane = False
         if sane and length is not None:
             limit = MAX_GLOBAL_ARRAY if is_global else MAX_LOCAL_ARRAY
-            if length > limit:
+            total = length * _inner_length(elem)
+            if total > limit:
                 diag = self.error(
                     "E0221",
                     f"arrays are limited to {limit} elements here"
                     + ("" if is_global else "; declare it at the top level instead"),
                     init.span,
                 )
-                diag.primary(f"{length} elements is too many")
+                diag.primary(f"{total} elements is too many")
                 if not is_global:
                     diag.help(
                         "big arrays live in global storage, not on the stack: move this declaration to the top level"
@@ -434,13 +448,17 @@ class DeclMixin(CheckerBase):
                     diag.secondary(type_span, f"declared with length {length}")
                 diag.help("make the declared length and the number of elements agree")
             for i, el in enumerate(init.elements):
+                if self._nested_literal(el, elem, f"element {i + 1} of '{name}'"):
+                    continue
                 self._expr_hint(el, elem if sane else None)
                 if is_global:
                     self._require_literal(el)
                 if sane:
                     init.elements[i] = self._coerce(el, elem, f"element {i + 1} of '{name}'")
         elif isinstance(init, A.ArrayRepeat):
-            self._expr_hint(init.value, elem if sane else None)
+            nested = self._nested_literal(init.value, elem, f"the fill value of '{name}'")
+            if not nested:
+                self._expr_hint(init.value, elem if sane else None)
             if is_global:
                 self._require_literal(init.value)
             if sane and init.count != length:
@@ -464,7 +482,7 @@ class DeclMixin(CheckerBase):
                 ).primary("too large to spell out").help(
                     "fill with zero, then set the values in a loop at the start of main"
                 )
-            if sane:
+            if sane and not nested:
                 init.value = self._coerce(init.value, elem, f"the fill value of '{name}'")
         elif not is_global and self._whole_array(init, declared, name):
             pass
@@ -491,7 +509,14 @@ class DeclMixin(CheckerBase):
     def _is_place_value(e: A.Expr) -> bool:
         while isinstance(e, A.Transfer):
             e = e.operand
-        return isinstance(e, A.Name)
+        return isinstance(e, A.Name | A.Index)
+
+    def _nested_literal(self, el: A.Expr, elem: Ty, what: str) -> bool:
+        """An element that is itself an array literal, `[[1, 2], [3, 4]]`: check it as an array of its own."""
+        if isinstance(elem, ArrayType) and isinstance(el, A.ArrayLit | A.ArrayRepeat):
+            self._array_init(el, elem, what, is_global=False)
+            return True
+        return False
 
     def _require_literal(self, e: A.Expr) -> None:
         if not isinstance(e, A.IntLit | A.FloatLit | A.BoolLit | A.TypeConst):

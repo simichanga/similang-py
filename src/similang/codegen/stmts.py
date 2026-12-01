@@ -196,6 +196,9 @@ class StmtMixin(CodeGenBase):
 
     def _assign(self, stmt: A.Assign) -> None:
         ty = stmt.target.ty
+        if isinstance(ty, ArrayType):  # `a = copy b;` or `a = move b;`: the elements are duplicated
+            self._copy_array(self._array_storage(stmt.target).base, stmt.value, ty)
+            return
         slot = self._place_ptr(stmt.target)  # the element is located (and checked) first
         value = self._expr(stmt.value)
         if stmt.op != "=":

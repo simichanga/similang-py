@@ -22,7 +22,6 @@ from similang.codegen.consts import (
     I32,
     I64,
     INT_CMP,
-    ArrayStorage,
     llvm_type,
 )
 from similang.types import ArrayType, EnumType, PointerType, StructType, Ty, Type, int_range
@@ -312,20 +311,14 @@ class ExprMixin(CodeGenBase):
     def _call(self, e: A.Call) -> ir.Value:
         assert e.sym is not None
         if e.callee == "len" and e.sym.kind is A.SymbolKind.BUILTIN:
-            name = e.args[0]
-            assert isinstance(name, A.Name) and name.sym is not None
-            storage = self.values[name.sym]
-            assert isinstance(storage, ArrayStorage)
-            return storage.length
+            return self._array_storage(e.args[0]).length
         args: list[ir.Value] = []
         for a in e.args:
             if isinstance(a, A.ArrayLit):
                 args += self._pack(a)  # the trailing arguments of a variadic call
             elif isinstance(a.ty, ArrayType):
                 # by reference: the callee gets the base pointer and the length
-                assert isinstance(a, A.Name) and a.sym is not None
-                storage = self.values[a.sym]
-                assert isinstance(storage, ArrayStorage)
+                storage = self._array_storage(a)
                 args += [storage.base, storage.length]
             else:
                 args.append(self._expr(a))

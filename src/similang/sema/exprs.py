@@ -235,10 +235,10 @@ class ExprMixin(CheckerBase):
                 return Type.ERROR
             return place.ty
         ty = self._variable(place)
-        if isinstance(ty, ArrayType):
-            self.error(
-                "E0218", f"'{place.name}' is an array; assign to its elements, e.g. {place.name}[0]", place.span
-            ).primary("this is a whole array").help(f"assign element by element: {place.name}[0] = ...")
+        if isinstance(ty, ArrayType) and ty.length is None:
+            self.error("E0218", f"'{place.name}' is an array view, so it can't be assigned", place.span).primary(
+                "this is a view of the caller's array"
+            ).help(f"assign to its elements, e.g. {place.name}[0] = ..., or to a whole array with `a = copy b;`")
             return Type.ERROR
         return ty
 
@@ -322,6 +322,11 @@ class ExprMixin(CheckerBase):
                 return Type.ERROR
         elif isinstance(operand, A.Index | A.FieldAccess | A.Deref):
             ty = self._place(operand)
+            if isinstance(ty, ArrayType):
+                self.error("E0238", "can't take the address of a whole array", e.span).primary(
+                    "an array isn't a single value"
+                ).help("take the address of one of its elements, such as &a[i][0]")
+                return Type.ERROR
         else:
             self._expr(operand)
             self.error("E0238", "can't take the address of a value that isn't stored anywhere", e.span).primary(
@@ -469,9 +474,19 @@ class ExprMixin(CheckerBase):
         return EnumType(decl.name)
 
     def _index(self, e: A.Index) -> Ty:
-        arr = self._variable(e.array)
+        inner = isinstance(e.array, A.Index)
+        if isinstance(e.array, A.Index):  # a[i][j]: the first index must give an array
+            arr = e.array.ty = self._index(e.array)
+        else:
+            arr = self._variable(e.array)
+        label = "that element" if inner else f"'{e.array.name}'"  # type: ignore[union-attr]
         idx = self._value(e.index)
         if arr is Type.ERROR:
+            return Type.ERROR
+        if isinstance(arr, PointerType) and inner:
+            self.error("E0216", "can't index through a pointer that is an element", e.span).primary(
+                "this element is a pointer"
+            ).help("copy the pointer into a variable first, then index that")
             return Type.ERROR
         if isinstance(arr, PointerType):  # raw indexing: no length to check against
             if idx is not Type.ERROR and not (isinstance(idx, Type) and idx.is_integer):
@@ -480,8 +495,8 @@ class ExprMixin(CheckerBase):
                 ).help("convert it with `as usize` or `as i32`")
             return arr.pointee
         if not isinstance(arr, ArrayType):
-            self.error("E0216", f"'{e.array.name}' is not an array (its type is {arr})", e.span).primary(
-                f"'{e.array.name}' has type {arr}"
+            self.error("E0216", f"{label} is not an array (its type is {arr})", e.span).primary(
+                f"{label} has type {arr}"
             ).help("only arrays can be indexed")
             return Type.ERROR
         if idx is not Type.ERROR and not (isinstance(idx, Type) and idx.is_integer):
@@ -494,7 +509,7 @@ class ExprMixin(CheckerBase):
                 f"index {e.index.value} is out of bounds for an array of length {arr.length}",
                 e.index.span,
             ).primary(f"index {e.index.value} is out of bounds")
-            if e.array.sym is not None:
+            if isinstance(e.array, A.Name) and e.array.sym is not None:
                 diag.secondary(e.array.sym.span, f"'{e.array.name}' has {arr.length} element(s)")
             diag.help(f"the valid indices are 0 to {arr.length - 1}")
         return arr.element
@@ -861,13 +876,14 @@ class ExprMixin(CheckerBase):
             pty = sym.params[i]
             if not (isinstance(pty, ArrayType) and pty.length is None):
                 continue
-            if not isinstance(arg, A.Name):
+            root = place_root(arg) if self._is_place(arg) else None
+            if root is None:
                 continue
             why = self._write_block(arg)
             if why is None or why[0] != "binding":
                 continue
             diag = self.error(
-                "E0268", f"can't lend the constant '{arg.name}' to a parameter that may write to it", arg.span
+                "E0268", f"can't lend the constant '{root.name}' to a parameter that may write to it", arg.span
             )
             diag.primary("this array is constant")
             if i < len(sym.param_spans):
