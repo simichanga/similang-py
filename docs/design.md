@@ -99,6 +99,9 @@ and errors that say what to write instead. The rules, decided with the owner:
   callee that keeps a pointer it was handed. (Shipped: E0266 and E0267, on the same dataflow walker as the move checker.)
 - **No destructors.** Nothing is freed automatically; `move` is a compile-time guarantee against
   using or freeing something twice, not a cleanup. There is no garbage collector.
+- **Move-only types.** `move struct` and `move enum` declare a type that owns something, so `copy` of it is an
+  error (E0276) and a match can't bind it by copy (E0277); a type holding one is move-only too. Shipped, as
+  the basis for the standard library's containers.
 
 ## Safety checker
 

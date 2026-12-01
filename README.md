@@ -328,6 +328,26 @@ variable is assigned again first, and `return`, `break` and `continue` end a pat
 are tracked, so moving a number is just a copy. `move` is a promise checked while compiling, not a
 cleanup: nothing is freed for you.
 
+Some types own something, such as heap memory, and copying their bytes would leave two values sharing
+it, so freeing one breaks the other. Such a type is declared `move struct` or `move enum`, and then it can
+be moved but never copied:
+
+```
+move struct Buffer { data: *mut i32, len: i32 }
+
+let a: Buffer = make(4);
+let b: Buffer = copy a;       // error E0276: a Buffer can only be moved, not copied
+let c: Buffer = move a;       // fine; a can't be used again until it is assigned
+let n: i32 = sum(&c);         // lending it by pointer is always fine
+```
+
+A struct, enum or array that holds a move-only value is move-only too, and a generic one is move-only for
+the instances whose parameter is. Forgetting the keyword is error E0264 offering only `move`, which
+`similang fix` applies, a `match` can't bind a move-only payload (E0277, look at it through a pointer or write
+`_`), and a generic function that copies a `T` is refused where it is built for a move-only type. Operators and
+`==` take their operands by address, so they work on move-only types, and `impl Eq for T;` still derives.
+To duplicate one, write a function that makes a real copy.
+
 Pointers are raw, as in C: no ownership and no lifetimes, and they can be null. A pointer says
 whether you may write through it: `*const T` may only be read through, and `*mut T` may be written
 through.

@@ -1,0 +1,31 @@
+extern "C" fn malloc(size: usize) -> *mut u8;
+extern "C" fn free(p: *mut u8) -> void;
+
+move struct Buffer { data: *mut i32, len: i32 }
+struct Holder { buf: Buffer, tag: i32 }
+move enum Slot { Empty, Full(i32) }
+
+fn make(n: i32) -> Buffer {
+    let p: *mut i32 = malloc((n as usize) * sizeof(i32)) as *mut i32;
+    let i: i32 = 0;
+    while i < n { p[i] = i; i += 1; }
+    return Buffer { data: p, len: n };
+}
+fn sum(b: *const Buffer) -> i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < b.len { s += b.data[i]; i += 1; }
+    return s;
+}
+fn consume(b: Buffer) -> i32 { let s: i32 = sum(&b); free(b.data as *mut u8); return s; }
+
+fn main() -> i32 {
+    let a: Buffer = make(5);
+    let h: Holder = Holder { buf: move a, tag: 7 };
+    println("{} {}", sum(&h.buf), h.tag);
+    let moved: Holder = move h;
+    println("{}", sum(&moved.buf));
+    let b: Buffer = make(3);
+    println("{}", consume(move b));
+    return 0;
+}

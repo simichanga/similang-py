@@ -456,6 +456,7 @@ class StructDecl(ItemInfo):
     span: Span
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     type_params: list[TypeParam] = field(default_factory=list, kw_only=True)  # struct Pair<A, B> { ... }
+    move_only: bool = field(default=False, kw_only=True)  # `move struct`: it can be moved but not copied
 
     def field(self, name: str) -> FieldDecl | None:
         return next((f for f in self.fields if f.name == name), None)
@@ -480,6 +481,7 @@ class EnumDecl(ItemInfo):
     span: Span
     name_span: Span = field(default=NO_SPAN, kw_only=True)
     type_params: list[TypeParam] = field(default_factory=list, kw_only=True)  # enum Option<T> { ... }
+    move_only: bool = field(default=False, kw_only=True)  # `move enum`: it can be moved but not copied
 
     def variant(self, name: str) -> VariantDecl | None:
         return next((v for v in self.variants if v.name == name), None)

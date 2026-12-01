@@ -40,6 +40,24 @@ class TransferMixin(CheckerBase):
             return not any(b in NAMES and b not in IMPLEMENTABLE for b in bounds)
         return False
 
+    def _is_move_only(self, ty: Ty, seen: frozenset[str] = frozenset()) -> bool:
+        """Is this a type that can be moved but not copied: declared `move`, or holding one that is?"""
+        if isinstance(ty, ArrayType):
+            return self._is_move_only(ty.element, seen)
+        if not isinstance(ty, StructType | EnumType) or ty.name in seen:
+            return False
+        decl = self.structs.get(ty.name) or self.enums.get(ty.name)
+        if decl is None:
+            return False
+        if decl.move_only:
+            return True
+        members = (
+            [f.ty for f in decl.fields]
+            if isinstance(decl, A.StructDecl)
+            else [t for v in decl.variants for t in v.payload]
+        )
+        return any(self._is_move_only(t, seen | {ty.name}) for t in members)
+
     @staticmethod
     def _is_place(e: A.Expr) -> bool:
         return (isinstance(e, A.Name) and e.sym is not None and e.sym.is_variable) or isinstance(
@@ -67,6 +85,14 @@ class TransferMixin(CheckerBase):
                 A.SymbolKind.PARAM,
             )
         )
+        if e.kind == "copy" and self._is_move_only(ty):
+            diag = self.error("E0276", f"a {ty} can only be moved, not copied", e.span)
+            diag.primary("this would copy it").help(
+                f"a {ty} owns something that a copy would share; use `move`, or write a function that makes a real copy"
+            )
+            if local:
+                diag.suggest(e.kw_span, "move", "move it instead")
+            return ty
         if e.kind == "move" and self._is_aggregate(ty) and not local:
             what = (
                 "a global"
@@ -127,7 +153,12 @@ class TransferMixin(CheckerBase):
             else f"a {ty}"
         )
         where = value.span
-        message = f"{what} is copied here, so say how: `copy` or `move`"
+        only_move = self._is_move_only(ty)
+        message = (
+            f"{what} is copied here, and it can only be moved"
+            if only_move
+            else f"{what} is copied here, so say how: `copy` or `move`"
+        )
         diag = self.error("E0264", message, where) if TRANSFER_ERRORS else self.warn("W0006", message, where)
         diag.primary(f"this copies {what}")
         start = Span(where.line, where.col, 0, where.file)
@@ -141,8 +172,10 @@ class TransferMixin(CheckerBase):
             )
         )
         order = ["move", "copy"] if (context == "return" and local) else ["copy", "move"]
+        if only_move and not local:
+            diag.help(f"a {ty} owns something a copy would share, and only a whole local can be moved: use a pointer")
         for word in order:
-            if word == "move" and not local:
+            if (word == "move" and not local) or (word == "copy" and only_move):
                 continue
             note = {
                 "copy": "copy it: the original stays as it is",

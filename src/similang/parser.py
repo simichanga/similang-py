@@ -169,6 +169,15 @@ class Parser:
             start = self.pos
             try:
                 public = self._accept(T.PUB) is not None
+                move_tok = self._accept(T.MOVE)
+                if move_tok is not None and not self._at(T.STRUCT, T.ENUM):
+                    self._fail(
+                        "`move` goes before `struct` or `enum`",
+                        move_tok.span,
+                        code="E0112",
+                        label="only a struct or enum can be declared move-only",
+                        help="write `move struct Name { ... }`",
+                    )
                 if self._at(T.IMPORT):
                     if public:
                         self._fail(
@@ -187,8 +196,10 @@ class Parser:
                     item = self._let()
                 elif self._at(T.STRUCT):
                     item = self._struct()
+                    item.move_only = move_tok is not None
                 elif self._at(T.ENUM):
                     item = self._enum()
+                    item.move_only = move_tok is not None
                 elif self._at(T.EXTERN):
                     item = self._extern()
                 elif self._at(T.CONSTRAINT):

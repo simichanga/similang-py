@@ -118,6 +118,12 @@ class StmtMixin(CheckerBase):
                 payload = self._pattern(pat, decl, covered, wildcard)
             for i, binding in enumerate(pat.bindings):
                 bty = payload[i] if i < len(payload) else Type.ERROR
+                if binding.name != "_" and self._is_move_only(bty):
+                    self.error(
+                        "E0277", f"can't bind '{binding.name}': a {bty} can only be moved", binding.span
+                    ).primary("matching would copy it").help(
+                        "a match copies the values out; look at it through a pointer, or write `_` to ignore it"
+                    )
                 if binding.name != "_":
                     binding.sym = self.scopes.declare(A.Symbol(binding.name, A.SymbolKind.LOCAL, bty, binding.span))
             self._block(arm.body)

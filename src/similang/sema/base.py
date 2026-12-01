@@ -172,6 +172,9 @@ class CheckerBase:
     def _check_moves(self, fn: A.Function) -> None:
         raise NotImplementedError
 
+    def _is_move_only(self, ty: Ty, seen: frozenset[str] = frozenset()) -> bool:
+        raise NotImplementedError
+
     def _check_escapes(self, fn: A.Function) -> None:
         raise NotImplementedError
 

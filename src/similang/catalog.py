@@ -95,6 +95,13 @@ The path is relative to the file that contains the import. Check the spelling an
 
 Imports come first in a file, before any fn, struct, enum, extern or let. The name of a module is
 the file's name unless `as` gives another, and must be a valid name and not used twice.""",
+    "E0112": """`move` in the wrong place.
+
+    move struct Buffer { data: *mut u8, len: i32 }
+    pub move enum Owned { Empty, Full(Buffer) }
+
+`move` marks a struct or enum as move-only (see E0276), so it goes right before `struct` or `enum`, after
+`pub` if there is one.""",
     "E0200": """A variable name isn't defined here.
 
 Declare it before use with `let name: type = value;`, or check the spelling. The
@@ -326,6 +333,21 @@ An impl is `impl Constraint for Type { ... }`: the constraint must be one the pr
 of the built-in Eq, Ordered, Add, Sub, Mul, Div and Neg (the others are met by the numbers on their own),
 the type must be concrete, and a type can implement a constraint only once. Ordered includes Eq, so a
 type that implements Ordered must implement Eq too.""",
+    "E0276": """A move-only type was copied.
+
+    move struct Buffer { data: *mut u8, len: i32 }
+    let a: Buffer = make();
+    let b: Buffer = copy a;       // error: a Buffer owns memory that a copy would share
+    let c: Buffer = move a;       // fine: c takes it over, and a can't be used again
+
+A struct or enum declared with `move` owns something, such as heap memory, that a plain copy of its bytes
+would leave shared between two values, so freeing one would break the other. It can be moved, passed by
+pointer, and compared, but not copied; a type that holds one is move-only too. To duplicate it, write a
+function that makes a real copy.""",
+    "E0277": """A match tried to copy a move-only value out.
+
+A `match` binding copies the value of the variant it names. A move-only type can't be copied, so the
+binding is refused: look at the value through a pointer instead, or write `_` to ignore it.""",
     "E0275": """panic takes one string literal.
 
     panic("the queue is empty");
