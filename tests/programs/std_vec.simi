@@ -1,0 +1,28 @@
+import "std/vec.simi" as vec;
+
+struct Point { x: i32, y: i32 }
+impl Eq for Point;
+
+fn main() -> i32 {
+    let v: vec::Vec<i32> = vec::new();
+    let i: i32 = 0;
+    while i < 20 { vec::push(&v, i * i); i += 1; }
+    println("{} {} {} {}", vec::length(&v), vec::get(&v, 7), vec::pop(&v), vec::capacity(&v));
+    vec::set(&v, 0, 99);
+    println("{} {} {}", vec::get(&v, 0), vec::contains(&v, 49), vec::index_of(&v, 1000));
+    vec::destroy(&v);
+
+    let ps: vec::Vec<Point> = vec::new();
+    vec::push(&ps, Point { x: 1, y: 2 });
+    vec::push(&ps, Point { x: 3, y: 4 });
+    let p: *mut Point = vec::at(&ps, 1);
+    p.y = 40;
+    let copy_of: Point = vec::get(&ps, 1);
+    println("{} {} {}", copy_of.x, copy_of.y, vec::contains(&ps, Point { x: 1, y: 2 }));
+    let dup: vec::Vec<Point> = vec::clone(&ps);
+    vec::clear(&ps);
+    println("{} {}", vec::length(&ps), vec::length(&dup));
+    vec::destroy(&ps);
+    vec::destroy(&dup);
+    return 0;
+}

@@ -35,9 +35,8 @@ fib(5) = 5
 fib(30) = 832040
 ```
 
-Where the language is going (references and a borrow check, modules, generics,
-a standard library written in similang, inline assembly, Windows, a debugger) is
-in [docs/design.md](docs/design.md). That file is a plan; this README only
+Where the language is going (more of the standard library, inline assembly, Windows,
+a debugger) is in [docs/design.md](docs/design.md). That file is a plan; this README only
 describes what ships today.
 
 ## Getting started
@@ -481,7 +480,7 @@ fn largest<T: Ordered>(a: T, b: T) -> T {
 }
 
 fn main() -> i32 {
-    println("{} {}", largest(3, 9), largest::<u8>(7, 200));   // inferred, or written with ::<...>
+    println("{} {}", largest(3, 9), largest::<u8>(7, 200));   // inferred, written with ::<...>, or taken from the type the result is wanted as
     println("{}", largest(2.5, 1.5));
     return 0;
 }
@@ -711,6 +710,49 @@ Without raw pointers and extern calls, nothing here is undefined behaviour:
   Constant indices are checked at compile time.
 - Converting a float that doesn't fit, or NaN, to `int` saturates (NaN gives
   0). Float `!=` is true when either side is NaN, as in C.
+
+## The standard library
+
+The standard library is written in similang and ships with the compiler. A path that starts with `std/`
+names it, with the same `import` as any module:
+
+```
+import "std/vec.simi" as vec;
+
+fn main() -> i32 {
+    let v: vec::Vec<i32> = vec::new();       // T comes from the type the result is wanted as
+    let i: i32 = 0;
+    while i < 20 { vec::push(&v, i * i); i += 1; }
+    println("{} {}", vec::get(&v, 7), vec::length(&v));
+    vec::destroy(&v);
+    return 0;
+}
+```
+
+### `std/vec.simi`: a growable array
+
+`vec::Vec<T>` keeps its elements in one heap buffer that doubles when it fills. It owns that buffer, so it is a
+`move struct`: `copy v` is an error (E0276), pass it with `move v` or lend it with `&v`, and `vec::clone(&v)`
+makes a real copy. Nothing is freed for you; call `vec::destroy(&v)` when you are done, after which the vector
+is empty and can be used again. Lengths and indices are `i32`, like the length of an array.
+
+| function | does |
+| --- | --- |
+| `new()`, `with_capacity(n)`, `from_array(xs)`, `clone(&v)` | make a vector |
+| `push(&v, x)`, `pop(&v)`, `extend(&v, xs)` | add and remove at the end |
+| `get(&v, i)`, `set(&v, i, x)`, `at(&v, i)` | read, write, or point at element `i` (`at` changes it in place) |
+| `length(&v)`, `capacity(&v)`, `is_empty(&v)` | sizes |
+| `reserve(&v, n)`, `clear(&v)`, `truncate(&v, n)` | size management |
+| `contains(&v, x)`, `index_of(&v, x)` | search, for element types that meet `Eq` |
+| `destroy(&v)` | free the buffer |
+
+An index out of range, or `pop` on an empty vector, stops the program with `runtime error: Vec index out of
+range on line N`; the line is the line in `std/vec.simi` that raised it, since there are no stack traces yet.
+Elements are copied in and out, so their type must be copyable: a `Vec<Vec<i32>>` works through `push(&rows,
+move row)` and `at(&rows, i)`, while `get` on it is refused where it is built, with a "while building
+vec.get" note. A struct element can be changed in place through `at`. The library's source is in
+`src/similang/std`, and it is a good second example of the language: generics, move-only types, pointers
+indexed through a field, `panic` and constraints.
 
 ## Errors
 

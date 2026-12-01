@@ -262,7 +262,6 @@ def test_generic_definition_errors(source: str, message: str) -> None:
         ("largest::<i32, i32>(1, 2)", "has 1 type parameter(s), 2 given"),
         ("largest(1)", "takes 2 argument(s), 1 given"),
         ("negate::<u32>(1 as u32)", "u32 doesn't meet the constraint Signed"),
-        ("highest()", "can't infer the type of T"),
         ("plain::<i32>(1)", "isn't generic, so it takes no type arguments"),
         ("largest::<Nope>(1, 2)", "unknown type 'Nope'"),
     ],
@@ -295,3 +294,34 @@ def test_an_unmet_constraint_points_at_the_function_that_asked() -> None:
     text = render(LARGEST + "fn main() -> i32 { let b: bool = largest(true, false); return 0; }\n")
     assert "'largest' requires T: Ordered" in text
     assert "Ordered is met by the numbers" in text
+
+
+def test_a_type_parameter_can_come_from_the_type_the_result_is_wanted_as(run: RunFn) -> None:
+    source = (
+        "fn zero<T: Numeric>() -> T { return T::ZERO; }\n"
+        "fn lone<T>(x: T) -> T { return move x; }\n"
+        "struct Box<T> { item: T }\n"
+        "fn empty<T: Numeric>() -> Box<T> { return Box { item: T::ONE }; }\n"
+        "fn main() -> i32 {\n"
+        "    let a: i64 = zero();\n"
+        "    let b: f64 = zero();\n"
+        "    let c: Box<u8> = empty();\n"
+        "    let d: i64 = lone(7);\n"
+        '    println("{} {} {} {}", a, b, c.item, d);\n'
+        "    return 0;\n"
+        "}\n"
+    )
+    assert run(source) == (0, "0 0 1 7\n")
+
+
+def test_a_wanted_type_does_not_override_what_the_arguments_say() -> None:
+    got = errors_of(
+        "fn lone<T>(x: T) -> T { return move x; }\n"
+        "fn main() -> i32 { let a: i64 = 5; let b: i32 = lone(a); return 0; }\n"
+    )
+    assert any("expects i32, found i64" in m or "expected i32" in m for m in got), got
+
+
+def test_a_type_parameter_that_nothing_says_is_still_asked_for() -> None:
+    source = "fn highest<T: Integer>() -> T { return T::MAX; }\nfn main() -> i32 { highest(); return 0; }\n"
+    assert any("can't infer the type of T" in m for m in errors_of(source))

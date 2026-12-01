@@ -775,7 +775,7 @@ class GenericMixin(CheckerBase):
             return (constraint, type_key(ty)) in self.impls
         return True  # a bound that didn't resolve was already reported
 
-    def _call_generic(self, e: A.Call, sym: A.Symbol, spread: bool) -> Ty:
+    def _call_generic(self, e: A.Call, sym: A.Symbol, spread: bool, hint: Ty | None = None) -> Ty:
         assert sym.generic is not None
         params = sym.generic.params
         names = {tp.name for tp in params}
@@ -829,6 +829,9 @@ class GenericMixin(CheckerBase):
                     "E0202", f"argument {i + 1} of '{shown}' expects {wanted}, found {actual}", arg.span
                 ).primary(f"expected {wanted}, found {actual}").secondary(sym.span, f"'{shown}' is defined here")
                 return Type.ERROR
+        if hint is not None and hint is not Type.ERROR and any(tp.name not in bindings for tp in params):
+            # what the result is wanted as can say what no argument does: `let v: Vec<i32> = new();`
+            self._unify_type(sym.ty, hint, bindings, names)
         by_param: dict[str, list[A.Expr]] = {}
         for arg, pattern in literal_args:
             assert isinstance(pattern, ParamType)

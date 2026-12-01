@@ -558,7 +558,7 @@ class ExprMixin(CheckerBase):
             case A.Binary():
                 return self._binary(e)
             case A.Call():
-                return self._call(e)
+                return self._call(e, hint)
             case A.Cast():
                 return self._cast(e)
             case A.IncDec():
@@ -816,7 +816,7 @@ class ExprMixin(CheckerBase):
             return src in wide or (src is Type.STR and dst == PointerType(Type.U8, False))
         return False
 
-    def _call(self, e: A.Call) -> Ty:
+    def _call(self, e: A.Call, hint: Ty | None = None) -> Ty:
         sym = self.scopes.lookup(e.callee) if e.module is None else self._module_symbol(e.module, e.callee, e.span)
         forwarded = self._forward_pack(e, sym)
         if forwarded is not None:
@@ -878,7 +878,7 @@ class ExprMixin(CheckerBase):
             ).secondary(sym.span, f"'{e.callee}' is declared here")
             return Type.ERROR
         if sym.generic is not None:
-            return self._call_generic(e, sym, spread)
+            return self._call_generic(e, sym, spread, hint)
         shown = e.callee if e.module is None else f"{e.module}::{e.callee}"
         if e.type_args:
             self.error("E0252", f"'{shown}' isn't generic, so it takes no type arguments", e.span).primary(

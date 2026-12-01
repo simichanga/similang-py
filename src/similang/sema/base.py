@@ -109,7 +109,7 @@ class CheckerBase:
     def _generic_cast(self, e: A.Cast, src: Ty, dst: Ty) -> Ty:
         raise NotImplementedError
 
-    def _call_generic(self, e: A.Call, sym: A.Symbol, spread: bool) -> Ty:
+    def _call_generic(self, e: A.Call, sym: A.Symbol, spread: bool, hint: Ty | None = None) -> Ty:
         raise NotImplementedError
 
     def _type_param_const(self, e: A.VariantExpr) -> Ty:

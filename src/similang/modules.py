@@ -29,6 +29,11 @@ from similang.parser import parse
 RESERVED_IDS = frozenset({"similang"})
 
 
+# the standard library, written in similang and shipped inside the package; `import "std/vec.simi"` finds it
+STD_DIR = Path(__file__).resolve().parent / "std"
+STD_PREFIX = "std/"
+
+
 def read_file(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
@@ -91,7 +96,8 @@ class Loader:
 
     def _imports(self, parent: _Loaded, base: Path) -> None:
         for imp in parent.program.imports:
-            target = (base / imp.path).resolve()
+            is_std = imp.path.startswith(STD_PREFIX)
+            target = ((STD_DIR / imp.path[len(STD_PREFIX) :]) if is_std else (base / imp.path)).resolve()
             if target in self.stack:
                 chain = " -> ".join(p.name for p in [*self.stack[self.stack.index(target) :], target])
                 self.diags.error(f"import cycle: {chain}", imp.path_span, "E0109").primary(
@@ -106,7 +112,12 @@ class Loader:
                     reason = e.strerror if isinstance(e, OSError) and e.strerror else "not readable as UTF-8 text"
                     self.diags.error(f"can't read '{imp.path}': {reason}", imp.path_span, "E0110").primary(
                         "no such module"
-                    ).help("the path is relative to the file that has the import")
+                    ).help(
+                        "a path starting with std/ names the standard library: "
+                        + ", ".join(f"std/{f.name}" for f in sorted(STD_DIR.glob("*.simi")))
+                        if is_std
+                        else "the path is relative to the file that has the import"
+                    )
                     continue
                 loaded = self._parse(text, str(target), self._new_id(target), target)
                 self.by_path[target] = loaded
