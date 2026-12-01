@@ -601,6 +601,8 @@ class ExprMixin(CheckerBase):
             return ty
         if isinstance(ty, ParamType):
             return self._generic_unary(e, ty)
+        if e.op == "-" and isinstance(ty, StructType | EnumType):
+            return self._operator_unary(e, ty)
         if e.op == "-" and isinstance(ty, Type) and ty.is_numeric:
             if ty.is_integer and not ty.is_signed:
                 diag = self.error("E0203", f"can't negate an unsigned {ty} value", known(e.op_span, e.span))
@@ -630,6 +632,10 @@ class ExprMixin(CheckerBase):
             return self._pointer_operands(e, lt, rt)
         if isinstance(lt, ParamType) or isinstance(rt, ParamType):
             return self._generic_binary(e, lt, rt)
+        if isinstance(lt, StructType | EnumType) and lt == rt:  # an operator the type got from an impl
+            result = self._operator_binary(e, lt)
+            if result is not None:
+                return result
 
         if op in BITWISE | SHIFT:
             ty = self._bitwise(e, lt, rt)

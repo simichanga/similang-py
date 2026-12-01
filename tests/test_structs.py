@@ -208,7 +208,10 @@ def test_random_field_updates_follow_a_python_model(run_isolated: RunFn) -> None
             POINT + "fn main() -> i32 { let p: Point = Point { x: 1, y: 2 }; let n: i32 = p as i32; return 0; }",
             "convert",
         ),
-        (POINT + "fn main() -> i32 { let p: Point = Point { x: 1, y: 2 }; p += p; return 0; }", "needs numbers"),
+        (
+            POINT + "fn main() -> i32 { let p: Point = Point { x: 1, y: 2 }; p += p; return 0; }",
+            "doesn't implement Add",
+        ),
     ],
 )
 def test_struct_errors(source: str, message: str) -> None:

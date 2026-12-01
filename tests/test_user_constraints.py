@@ -77,8 +77,8 @@ impl Describe for i32 { fn label(x: i32) -> i32 { return x * 10; } }
 impl Describe for f64 { fn label(x: f64) -> i32 { return (x * 100.0) as i32; } }
 impl Describe for bool { fn label(x: bool) -> i32 { if x { return 1; } return 0; } }
 fn biggest_label<T: Describe + Ordered>(a: T, b: T) -> i32 {
-    if a > b { return Describe::label(a); }
-    return Describe::label(b);
+    if a > b { return Describe::label(copy a); }
+    return Describe::label(copy b);
 }
 fn main() -> i32 {
     println("{} {} {}", biggest_label(3, 7), biggest_label(0.25, 0.5), Describe::label(true));
@@ -208,7 +208,7 @@ pub fn unit() -> f64 { return Shape::area(Unit { v: 1.5 }); }
             SHAPE + T3 + "impl Shape for T3 { " + AREA_SQ + " " + SIDES3 + " }",
             "'area' doesn't match",
         ),
-        ("impl Ordered for i32 { }", "built-in constraint"),
+        ("impl Numeric for i32 { }", "built-in constraint"),
         ("impl Missing for i32 { }", "unknown constraint 'Missing'"),
         ("constraint C { fn f(x: i32) -> i32; }", "no parameter of type Self"),
         ("constraint C { fn f(x: Self) -> i32; fn f(y: Self) -> i32; }", "already asks for 'f'"),

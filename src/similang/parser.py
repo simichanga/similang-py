@@ -371,7 +371,18 @@ class Parser:
             first = self._expect(T.IDENT, f"a constraint from module '{module}'")
         self._expect(T.FOR, "'for' and the type that meets the constraint")
         ty, ty_span = self._type_and_span()
-        self._expect(T.LBRACE, "'{'")
+        if (semi := self._accept(T.SEMICOLON)) is not None:  # impl Eq for Point;
+            return A.ImplBlock(
+                first.text,
+                ty,
+                [],
+                start.span.to(semi.span),
+                constraint_module=module,
+                constraint_span=first.span,
+                type_span=ty_span,
+                derive=True,
+            )
+        self._expect(T.LBRACE, "'{' (or ';' to have the functions written for you)")
         functions: list[A.Function] = []
         while not self._at(T.RBRACE, T.EOF):
             functions.append(self._function())

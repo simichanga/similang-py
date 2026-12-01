@@ -7,7 +7,8 @@ from similang.diagnostics import UNTIL_EOL
 from similang.sema.base import CheckerBase, known, place_root, show
 from similang.sema.flow import always_returns
 from similang.sema.names import similar_name
-from similang.types import ArrayType, EnumType, NamedType, ParamType, Ty, Type
+from similang.sema.operators import COMPOUND
+from similang.types import ArrayType, EnumType, NamedType, ParamType, StructType, Ty, Type
 
 
 class StmtMixin(CheckerBase):
@@ -237,6 +238,9 @@ class StmtMixin(CheckerBase):
             return
         if isinstance(target, ParamType):
             self._generic_assign(stmt, target, value_ty)
+            return
+        if isinstance(target, StructType | EnumType) and stmt.op in COMPOUND and value_ty == target:
+            self._operator_assign(stmt, target)  # p += q, with an impl of Add
             return
         if stmt.op in ("&=", "|=", "^=", "<<=", ">>="):
             if not (isinstance(target, Type) and target.is_integer and isinstance(value_ty, Type)) or not (

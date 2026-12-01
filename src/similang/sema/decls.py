@@ -51,6 +51,7 @@ class DeclMixin(CheckerBase):
         self._declare_types(program)
         self._declare_constraints(program)
         self._declare_impls(program)
+        self._check_implied_impls()
 
         # declare every global and function first, so functions can call each
         # other in any order

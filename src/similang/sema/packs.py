@@ -27,7 +27,7 @@ from typing import Any
 from similang import ast as A
 from similang.types import Ty
 
-_REFERENCES = ("sym", "ty", "decl")
+_REFERENCES = ("sym", "ty", "decl", "op_fn")
 
 
 def expand_pack(fn: A.Function, elems: tuple[Ty, ...]) -> None:

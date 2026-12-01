@@ -3,9 +3,9 @@ struct Point { x: i32, y: i32 }
 
 fn largest<T: Ordered>(a: T, b: T) -> T {
     if a > b {
-        return a;
+        return move a;
     }
-    return b;
+    return move b;
 }
 
 fn clamp<T: Ordered>(x: T, lo: T, hi: T) -> T {
@@ -39,9 +39,9 @@ fn popcount<T: Integer>(x: T) -> u32 {
 }
 
 fn swap<T>(a: *mut T, b: *mut T) -> void {
-    let t: T = copy copy *a;
-    *a = copy copy *b;
-    *b = copy copy t;
+    let t: T = copy *a;
+    *a = copy *b;
+    *b = copy t;
 }
 
 fn describe<T: Numeric>(label: str, x: T) -> void {

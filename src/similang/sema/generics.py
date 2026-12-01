@@ -19,7 +19,7 @@ import copy
 from typing import Any
 
 from similang import ast as A
-from similang.constraints import NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
+from similang.constraints import IMPLEMENTABLE, NAMES, SUGGEST, capabilities, closure, constant_capability, satisfies
 from similang.diagnostics import Span
 from similang.profile import walk
 from similang.sema.base import CheckerBase, known, mangle, show
@@ -47,10 +47,10 @@ OPERATOR_CAPABILITY = {
     "<=": "ord",
     ">": "ord",
     ">=": "ord",
-    "+": "arith",
-    "-": "arith",
-    "*": "arith",
-    "/": "arith",
+    "+": "add",
+    "-": "sub",
+    "*": "mul",
+    "/": "div",
     "%": "arith",
     "&": "bits",
     "|": "bits",
@@ -761,7 +761,10 @@ class GenericMixin(CheckerBase):
                 return (
                     constraint in self.generic_bounds.get(ty.name, set()) if self.generic_bounds is not None else False
                 )
-            return satisfies(ty, constraint)
+            # a number meets it by being one; a struct or enum meets some of them with an impl
+            return satisfies(ty, constraint) or (
+                constraint in IMPLEMENTABLE and (constraint, type_key(ty)) in self.impls
+            )
         if constraint in self.constraints:
             if isinstance(ty, ParamType):
                 return self.generic_bounds is not None and constraint in self.generic_bounds.get(ty.name, set())
@@ -945,10 +948,15 @@ class GenericMixin(CheckerBase):
 
 def _constraint_hint(constraint: str) -> str:
     builtin = {
-        "Eq": "Eq is met by numbers, bools and pointers",
-        "Ordered": "Ordered is met by the integer and float types",
+        "Eq": "Eq is met by numbers, bools and pointers, and by a struct or enum with an `impl Eq for ...;`",
+        "Ordered": "Ordered is met by the numbers, and by a struct or enum with an `impl Ordered for ...`",
         "Numeric": "Numeric is met by the integer and float types",
         "Printable": "Printable is met by numbers and bools",
+        "Add": "Add is met by numbers, and by a struct or enum with an `impl Add for ...`",
+        "Sub": "Sub is met by numbers, and by a struct or enum with an `impl Sub for ...`",
+        "Mul": "Mul is met by numbers, and by a struct or enum with an `impl Mul for ...`",
+        "Div": "Div is met by numbers, and by a struct or enum with an `impl Div for ...`",
+        "Neg": "Neg is met by signed integers and floats, and by a struct or enum with an `impl Neg for ...`",
         "Integer": "Integer is met by i8..i64, u8..u64, isize and usize",
         "Signed": "Signed is met by the signed integers and the float types",
         "Float": "Float is met by f32 and f64",

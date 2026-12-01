@@ -223,9 +223,9 @@ evaluated in the order written. Structs are values: assigning one, passing it to
 function and returning it all copy. Fields can be read and assigned (`p.x = 1`,
 `s.to.y += 2`) and can hold numbers, bools or other structs; a struct can't contain
 itself. A struct literal can't stand directly in an `if` or `while` condition, as in
-Rust, so wrap it in parentheses there. Value comparison and array fields
-are not supported yet. Calling `value.name()` is an error
-with a hint: call a function and pass the value.
+Rust, so wrap it in parentheses there. Array fields are not supported yet, and `==` on a struct or
+enum has to be asked for with an impl (see operators on your own types, below). Calling `value.name()`
+is an error with a hint: call a function and pass the value.
 
 A struct can be a global too. It is set up before the program starts, so it is written as a struct
 literal whose fields are literals or nested struct literals; anything computed is assigned at the
@@ -428,8 +428,8 @@ Functions can be generic. A type parameter stands for any type that meets its co
 
 ```
 fn largest<T: Ordered>(a: T, b: T) -> T {
-    if a > b { return a; }
-    return b;
+    if a > b { return move a; }
+    return move b;
 }
 
 fn main() -> i32 {
@@ -443,18 +443,24 @@ The constraints say what the function may do with a `T`, and which types may be 
 
 | constraint | allows | met by |
 | --- | --- | --- |
-| `Eq` | `==` `!=` | numbers, bools, pointers |
+| `Eq` | `==` `!=` | numbers, bools, pointers, and a struct or enum with an impl |
 | `Printable` | `{}` | integers, floats and bools |
-| `Ordered` | `< <= > >=`, `min`, `max` | integers and floats |
-| `Numeric` | `+ - * / %`, `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX` | integers and floats |
+| `Add` `Sub` `Mul` `Div` | `+` `-` `*` `/` | numbers, and a struct or enum with an impl |
+| `Neg` | unary `-` | signed integers, floats, and a struct or enum with an impl |
+| `Ordered` | `< <= > >=`, `min`, `max` | numbers, and a struct or enum with an impl |
+| `Numeric` | `%`, `as`, `T::ZERO`, `T::ONE`, `T::MIN`, `T::MAX` | integers and floats |
 | `Integer` | `& \| ^ ~ << >>`, `T::BITS`, `{:x}` | integer types |
 | `Signed` | unary `-` | signed integers and floats |
 | `Float` | `{:e}`, `{:.2}`, `T::EPSILON`, `T::INFINITY`, ... | `f32`, `f64` |
 
-Each one includes the ones above it in its family (`Ordered` includes `Eq`, `Numeric` includes
-`Ordered` and `Printable`, `Integer` and `Signed` include `Numeric`, `Float` includes `Signed`), and they combine
+Each one includes the ones it builds on (`Ordered` includes `Eq`; `Numeric` includes `Ordered`,
+`Printable`, `Add`, `Sub`, `Mul` and `Div`; `Integer` and `Signed` include `Numeric`, and `Signed` also
+`Neg`; `Float` includes `Signed`), and they combine
 with `+`: `T: Integer + Signed`. A parameter with no constraint can be copied, passed on, pointed to
-and sized (`sizeof(T)`), and can be a struct, an enum or a pointer.
+and sized (`sizeof(T)`), and can be a struct, an enum or a pointer. Only the constraints that numbers alone
+meet (`Printable`, `Numeric`, `Integer`, `Signed`, `Float`) tell the compiler that a `T` is small enough to
+copy without saying so. `Eq`, `Ordered` and the operator constraints can be met by a struct, so passing on or
+returning such a `T` says `copy` or `move`, as in `largest` above.
 
 A generic body is checked **once**, as written, with `T` standing for an unknown type, so a mistake
 is reported where the generic is defined and in terms of `T`: `a > b` on an unconstrained `T` is an
@@ -525,12 +531,46 @@ a table. An impl must define every function the constraint lists, with the signa
 putting its type in place of `Self`, and nothing else; the message for a missing one writes it out for
 you. Any concrete type can have an impl, including `i32`, `f64`, pointers and instances of generic
 types (`impl Shape for Box<i32>`), but a type has at most one impl of a constraint, and the built-in
-constraints can't be implemented because the types that meet them already do. Inside an impl `Self`
+constraints can't be implemented, except the seven below, because the types that meet them already do. Inside an impl `Self`
 means the type it is for, so `Self { x: 1 }` builds one. Bounds combine user and built-in
 constraints (`T: Shape + Ordered`), and from another module they are written `util::Shape`, with
 `pub` on the constraint to export it. At least one parameter of each constraint function must be `Self`,
-since that is what chooses the impl. Operators are not provided through constraints: `+` and `<` stay
-with the built-in ones, so code that needs to combine your type calls a function.
+since that is what chooses the impl.
+
+### Operators on your own types
+
+`Eq`, `Ordered`, `Add`, `Sub`, `Mul`, `Div` and `Neg` are constraints a struct or enum can meet with an
+impl, and the numbers meet them already, so one `fn sum<T: Add>(a: T, b: T) -> T` works for `i32` and for
+your type alike. Each asks for one function over `*const Self`:
+
+| constraint | function | gives |
+| --- | --- | --- |
+| `Eq` | `eq(a, b) -> bool` | `==` `!=` |
+| `Ordered` | `lt(a, b) -> bool` | `<` `<=` `>` `>=` (all four come from `lt`; it needs `Eq` too) |
+| `Add` `Sub` `Mul` `Div` | `add(a, b) -> Self`, and so on | `+` `-` `*` `/`, and `+=` `-=` `*=` `/=` |
+| `Neg` | `neg(a) -> Self` | unary `-` |
+
+```
+impl Add for Vec2 { fn add(a: *const Vec2, b: *const Vec2) -> Vec2 { return Vec2 { x: a.x + b.x, y: a.y + b.y }; } }
+impl Eq for Vec2;                      // no body: compares field by field
+impl Ordered for Id { fn lt(a: *const Id, b: *const Id) -> bool { return a.n < b.n; } }
+
+let c: Vec2 = p + q;                   // add(&p, &q)
+let same: bool = p == q;
+```
+
+The operands go by address, so nothing is copied or moved and no `copy` is needed, even for a big
+struct; an operand that isn't stored anywhere, such as a call's result, is put in a temporary first, and
+the operands are still evaluated left to right. The operator is an ordinary call to the impl's function,
+chosen while the program is compiled, with no lookup at run time; `p += q` is `p = add(&p, &q)`. The
+functions can also be called by name, `Add::add(&p, &q)`.
+
+`impl Eq for T;` with no body writes `eq` for you: a struct's fields are compared one by one with `==`,
+and an enum's two values must be the same variant with equal payloads, so a field or payload of a struct
+or enum type needs its own `Eq` (a float field compares like `==` on floats, so a NaN is never equal to
+itself). Only `Eq` can be written this way, and an enum must not be generic. An `impl Ordered` also needs
+an `impl Eq`. A struct or enum with no impl for an operator gets error E0273 showing the impl to add. A
+type parameter bounded by `Numeric` still has every arithmetic operator.
 
 ### Variadic functions
 

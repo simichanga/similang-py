@@ -15,9 +15,9 @@ from conftest import RunFn, errors_of
 LARGEST = """
 fn largest<T: Ordered>(a: T, b: T) -> T {
     if a > b {
-        return a;
+        return move a;
     }
-    return b;
+    return move b;
 }
 """
 
@@ -94,7 +94,7 @@ def test_generics_call_generics_and_themselves(run: RunFn) -> None:
     source = (
         LARGEST
         + """
-fn largest_of_three<T: Ordered>(a: T, b: T, c: T) -> T { return largest(largest(a, b), c); }
+fn largest_of_three<T: Ordered>(a: T, b: T, c: T) -> T { return largest(largest(copy a, copy b), copy c); }
 fn power<T: Numeric>(base: T, exp: u32) -> T {
     if exp == 0 { return T::ONE; }
     return base * power(base, exp - 1);
@@ -288,10 +288,10 @@ def test_the_missing_constraint_comes_with_a_fix() -> None:
     text = render("fn f<T>(a: T, b: T) -> bool { return a > b; }\nfn main() -> i32 { return 0; }\n")
     assert "add a constraint: T: Ordered" in text
     more = render("fn f<T: Eq>(a: T, b: T) -> T { return a + b; }\nfn main() -> i32 { return 0; }\n")
-    assert "add the constraint: T: Eq + Numeric" in more
+    assert "add the constraint: T: Eq + Add" in more
 
 
 def test_an_unmet_constraint_points_at_the_function_that_asked() -> None:
     text = render(LARGEST + "fn main() -> i32 { let b: bool = largest(true, false); return 0; }\n")
     assert "'largest' requires T: Ordered" in text
-    assert "Ordered is met by the integer and float types" in text
+    assert "Ordered is met by the numbers" in text

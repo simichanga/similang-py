@@ -327,9 +327,24 @@ Write them as `Pair::<i32, f64> { ... }` or `Option::<i32>::None` when nothing e
 A call through a constraint, or a generic function bounded by one, needs an impl for the type used.""",
     "E0257": """An impl that can't be accepted.
 
-An impl is `impl Constraint for Type { ... }`: the constraint must be one the program declares (the
-built-in ones are met automatically), the type must be concrete, and a type can implement a constraint
-only once.""",
+An impl is `impl Constraint for Type { ... }`: the constraint must be one the program declares, or one
+of the built-in Eq, Ordered, Add, Sub, Mul, Div and Neg (the others are met by the numbers on their own),
+the type must be concrete, and a type can implement a constraint only once. Ordered includes Eq, so a
+type that implements Ordered must implement Eq too.""",
+    "E0273": """An operator on a struct or enum that has no impl for it.
+
+    let c: Point = p + q;        // Point has no `impl Add`
+
+`+ - * /` and unary `-` need Add, Sub, Mul, Div and Neg; `==` and `!=` need Eq; `<`, `<=`, `>` and `>=`
+need Ordered (which includes Eq). A struct or enum gets each by an impl, and the numbers already have
+them. The message shows the impl to add. Operands go by address, so nothing is copied or moved:
+
+    impl Add for Point { fn add(a: *const Point, b: *const Point) -> Point { ... } }
+    impl Eq for Point;           // no body: compares field by field""",
+    "E0274": """An impl that can't be written for you.
+
+Only `impl Eq for T;` can leave out its body, and then T has to be a struct or a non-generic enum. Every
+other impl lists its function: `impl Ordered for T { fn lt(a: *const T, b: *const T) -> bool { ... } }`.""",
     "E0258": """An impl that doesn't match its constraint.
 
 The impl must define every function the constraint lists, with the signature that results from putting

@@ -14,10 +14,10 @@ fn xsum(ps: ...Point) -> i32 {
     return s;
 }
 fn largest<T: Ordered>(first: T, rest: ...T) -> T {
-    let best: T = first;
+    let best: T = copy first;
     let i: i32 = 0;
-    while i < len(rest) { if rest[i] > best { best = rest[i]; } i += 1; }
-    return best;
+    while i < len(rest) { if rest[i] > best { best = copy rest[i]; } i += 1; }
+    return move best;
 }
 
 fn main() -> i32 {

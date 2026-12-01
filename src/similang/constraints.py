@@ -12,11 +12,13 @@ The constraints build on one another:
 
     Eq        ==  !=                         numbers, bools, pointers
     Printable printing with {}               numbers, bools
+    Add Sub   +  -                           numbers
+    Mul Div   *  /                           numbers
+    Neg       unary -                        signed integers and floats
     Ordered   < <= > >=, min, max            numbers (includes Eq)
-    Numeric   + - * / %, as, ZERO, ONE,      numbers (includes Ordered and Printable)
-              MIN, MAX
+    Numeric   % as, ZERO, ONE, MIN, MAX      numbers (includes Ordered, Printable, Add, Sub, Mul, Div)
     Integer   & | ^ ~ << >>, BITS, {:x}      integer types (includes Numeric)
-    Signed    unary -                        signed integers and floats (includes Numeric)
+    Signed    (and unary -)                  signed integers and floats (includes Numeric and Neg)
     Float     EPSILON, INFINITY, ...         f32 and f64 (includes Signed)
 """
 
@@ -28,10 +30,15 @@ from similang.types import FLOATS, INTEGERS, PointerType, Ty, Type
 INCLUDES: dict[str, tuple[str, ...]] = {
     "Eq": (),
     "Printable": (),
+    "Add": (),
+    "Sub": (),
+    "Mul": (),
+    "Div": (),
+    "Neg": (),
     "Ordered": ("Eq",),
-    "Numeric": ("Ordered", "Printable"),
+    "Numeric": ("Ordered", "Printable", "Add", "Sub", "Mul", "Div"),
     "Integer": ("Numeric",),
-    "Signed": ("Numeric",),
+    "Signed": ("Numeric", "Neg"),
     "Float": ("Signed",),
 }
 
@@ -39,24 +46,45 @@ INCLUDES: dict[str, tuple[str, ...]] = {
 GRANTS: dict[str, frozenset[str]] = {
     "Eq": frozenset({"eq"}),
     "Printable": frozenset({"print"}),
+    "Add": frozenset({"add"}),
+    "Sub": frozenset({"sub"}),
+    "Mul": frozenset({"mul"}),
+    "Div": frozenset({"div"}),
+    "Neg": frozenset({"neg"}),
     "Ordered": frozenset({"ord"}),
     "Numeric": frozenset({"arith", "consts"}),
     "Integer": frozenset({"bits"}),
-    "Signed": frozenset({"neg"}),
+    "Signed": frozenset(),
     "Float": frozenset({"float"}),
 }
 
 NAMES = tuple(INCLUDES)
 
+# the built-in constraints a program's own struct or enum can meet with an impl, and what each asks for:
+# (function, number of *const Self parameters, whether it returns Self rather than bool)
+IMPLEMENTABLE: dict[str, tuple[str, int, bool]] = {
+    "Eq": ("eq", 2, False),
+    "Ordered": ("lt", 2, False),
+    "Add": ("add", 2, True),
+    "Sub": ("sub", 2, True),
+    "Mul": ("mul", 2, True),
+    "Div": ("div", 2, True),
+    "Neg": ("neg", 1, True),
+}
+
 # the smallest constraint that gives an operation, for the "add a constraint" suggestion
 SUGGEST: dict[str, str] = {
     "eq": "Eq",
     "print": "Printable",
+    "add": "Add",
+    "sub": "Sub",
+    "mul": "Mul",
+    "div": "Div",
     "ord": "Ordered",
     "arith": "Numeric",
     "consts": "Numeric",
     "bits": "Integer",
-    "neg": "Signed",
+    "neg": "Neg",
     "float": "Float",
 }
 
@@ -95,6 +123,10 @@ def satisfies(ty: Ty, constraint: str) -> bool:
         )
     if constraint == "Printable":
         return isinstance(ty, Type) and (ty in INTEGERS or ty in FLOATS or ty is Type.BOOL)
+    if constraint in ("Add", "Sub", "Mul", "Div"):
+        return isinstance(ty, Type) and (ty in INTEGERS or ty in FLOATS)
+    if constraint == "Neg":
+        return isinstance(ty, Type) and (ty in FLOATS or (ty in INTEGERS and ty.is_signed))
     if not isinstance(ty, Type):
         return False
     if constraint in ("Ordered", "Numeric"):

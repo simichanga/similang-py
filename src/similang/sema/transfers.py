@@ -17,7 +17,7 @@ it might turn out to be a struct. `move` works only on whole local variables and
 from __future__ import annotations
 
 from similang import ast as A
-from similang.constraints import NAMES
+from similang.constraints import IMPLEMENTABLE, NAMES
 from similang.diagnostics import Span
 from similang.profile import walk
 from similang.sema.base import CheckerBase
@@ -36,7 +36,8 @@ class TransferMixin(CheckerBase):
             return ty.length is not None  # a whole array; a view (no length) is a pointer and a length
         if isinstance(ty, ParamType):
             bounds = (self.generic_bounds or {}).get(ty.name, set())
-            return not any(b in NAMES for b in bounds)  # a built-in constraint means it is a number or pointer
+            # only the constraints met by numbers alone say it is small; a struct can implement Eq, Add, ...
+            return not any(b in NAMES and b not in IMPLEMENTABLE for b in bounds)
         return False
 
     @staticmethod

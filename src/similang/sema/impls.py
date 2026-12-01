@@ -20,12 +20,13 @@ real impl for its type.
 from __future__ import annotations
 
 from similang import ast as A
-from similang.constraints import NAMES
-from similang.diagnostics import Span
+from similang.constraints import IMPLEMENTABLE, NAMES, satisfies
+from similang.diagnostics import NO_SPAN, Span
 from similang.sema.base import CheckerBase, known, mangle, show
 from similang.sema.generics import type_key
 from similang.sema.names import similar_name
-from similang.types import ArrayType, EnumType, ParamType, PointerType, StructType, Ty, Type
+from similang.sema.operators import SAMPLE as SAMPLE_OF
+from similang.types import ArrayType, EnumType, NamedType, ParamType, PointerType, StructType, Ty, Type
 
 SELF = "Self"
 
@@ -33,7 +34,24 @@ SELF = "Self"
 class ImplMixin(CheckerBase):
     # ---- constraints ----
 
+    def _declare_builtin_constraints(self) -> None:
+        """Eq, Ordered, Add, ...: built in, but a struct or enum meets them with an impl, so they have signatures."""
+        self_ptr = PointerType(ParamType(SELF), False)
+        for name, (fname, count, returns_self) in IMPLEMENTABLE.items():
+            params: list[Ty] = [self_ptr] * count
+            ret: Ty = ParamType(SELF) if returns_self else Type.BOOL
+            sig = A.Signature(
+                fname,
+                [A.Param(letter, self_ptr, NO_SPAN) for letter in "ab"[:count]],
+                ret,
+                NO_SPAN,
+            )
+            decl = A.ConstraintDecl(name, [sig], NO_SPAN)
+            decl.public = True
+            self.constraints[name] = A.ConstraintInfo(name, decl, {fname: A.ConstraintFn(params, ret, sig)})
+
     def _declare_constraints(self, program: A.Program) -> None:
+        self._declare_builtin_constraints()
         for decl in program.constraints:
             span = known(decl.name_span, decl.span)
             scope = self.constraint_scope[decl.module]
@@ -122,6 +140,8 @@ class ImplMixin(CheckerBase):
     def _constraint_key_of(self, name: str, module: str | None) -> str | None:
         """The key of the constraint `name` (or `module::name`), without reporting anything if there isn't one."""
         if module is None:
+            if name in IMPLEMENTABLE and name not in self.constraint_scope[self.module]:
+                return name  # `Add::add(&a, &b)`: the built-in constraints a type can implement
             return self.constraint_scope[self.module].get(name)
         imp = self.infos[self.module].imports.get(module)
         return None if imp is None else self.constraint_scope.get(imp.target, {}).get(name)
@@ -136,13 +156,26 @@ class ImplMixin(CheckerBase):
             ckey = self._resolve_constraint(text, where)
             if ckey is None:
                 continue
-            if ckey in NAMES:
+            if ckey in NAMES and ckey not in IMPLEMENTABLE:
                 self.error(
                     "E0257", f"{ckey} is a built-in constraint; the types that meet it do so automatically", where
-                ).primary("can't be implemented")
+                ).primary("can't be implemented").help(
+                    "only Eq, Ordered, Add, Sub, Mul, Div and Neg can be implemented for your own types"
+                )
                 continue
             ty = self._resolve(impl.ty, known(impl.type_span, impl.span))
             if ty is Type.ERROR:
+                continue
+            if ckey in NAMES and not isinstance(ty, StructType | EnumType):
+                met = satisfies(ty, ckey)
+                message = (
+                    f"{ty} already meets {ckey}" if met else f"{ty} can't implement {ckey}: only a struct or enum can"
+                )
+                self.error("E0257", message, known(impl.type_span, impl.span)).primary(
+                    "numbers and pointers have the operators built in" if met else "not a struct or enum"
+                )
+                continue
+            if impl.derive and not self._derive(impl, ckey, ty):
                 continue
             if self._has_param(ty) or isinstance(ty, ArrayType):
                 self.error("E0257", f"an impl can't be for {ty}", known(impl.type_span, impl.span)).primary(
@@ -227,6 +260,84 @@ class ImplMixin(CheckerBase):
                     f"{show(ckey)} asks for {len(info.functions)} function(s)"
                 ).help(f"add: {lines}")
             self.type_args = {}
+
+    def _check_implied_impls(self) -> None:
+        """An impl of Ordered needs Eq as well, since Ordered includes it."""
+        for (ckey, tkey), span in list(self.impl_spans.items()):
+            if ckey == "Ordered" and ("Eq", tkey) not in self.impls:
+                self.error("E0257", f"{tkey} implements Ordered, which includes Eq, but not Eq", span).primary(
+                    "Ordered needs Eq too"
+                ).help(f"add: impl Eq for {tkey};")
+
+    def _derive(self, impl: A.ImplBlock, ckey: str, ty: Ty) -> bool:
+        """`impl Eq for T;`: write `eq` as a field-by-field (or variant-and-payload) comparison."""
+        where = known(impl.constraint_span, impl.span)
+        if ckey != "Eq":
+            self.error("E0274", f"{show(ckey)} can't be written for you", where).primary(
+                "only `impl Eq for T;` has no body"
+            ).help("write the function out: " + SAMPLE_OF.get(ckey, "impl ... { ... }").format(ty=ty))
+            return False
+        sp = impl.span
+        pointer = PointerType(ty, False)
+        params = [A.Param("a", pointer, sp), A.Param("b", pointer, sp)]
+        body: list[A.Stmt]
+        if isinstance(ty, StructType):
+            decl = self.structs[ty.name]
+            value: A.Expr = A.BoolLit(sp, True)
+            joined: A.Expr | None = None
+            for f in decl.fields:
+                same = A.Binary(
+                    sp,
+                    "==",
+                    A.FieldAccess(sp, A.Name(sp, "a"), f.name),
+                    A.FieldAccess(sp, A.Name(sp, "b"), f.name),
+                    op_span=sp,
+                )
+                joined = same if joined is None else A.Binary(sp, "&&", joined, same, op_span=sp)
+            body = [A.Return(sp, joined if joined is not None else value)]
+        elif isinstance(ty, EnumType):
+            enum_decl = self.enums[ty.name]
+            if enum_decl.type_params or "<" in ty.name:
+                self.error("E0274", "Eq can't be written for a generic enum", where).primary(
+                    f"{ty} is an instance of a generic enum"
+                ).help("write the function out with a match")
+                return False
+            written = impl.ty
+            enum_name = written.name if isinstance(written, NamedType) else ty.name
+            enum_module = written.module if isinstance(written, NamedType) else None
+            arms: list[A.Arm] = []
+            for v in enum_decl.variants:
+                count = len(v.payload)
+                mine = [A.Binding(f"x{i}", sp) for i in range(count)]
+                theirs = [A.Binding(f"y{i}", sp) for i in range(count)]
+                joined = None
+                for i in range(count):
+                    same = A.Binary(sp, "==", A.Name(sp, f"x{i}"), A.Name(sp, f"y{i}"), op_span=sp)
+                    joined = same if joined is None else A.Binary(sp, "&&", joined, same, op_span=sp)
+                inner = [
+                    A.Arm(
+                        A.Pattern(sp, enum_name, v.name, theirs, bool(count), module=enum_module),
+                        A.Block(sp, [A.Return(sp, joined if joined is not None else A.BoolLit(sp, True))]),
+                        sp,
+                    )
+                ]
+                if len(enum_decl.variants) > 1:
+                    inner.append(
+                        A.Arm(A.Pattern(sp, None, None, []), A.Block(sp, [A.Return(sp, A.BoolLit(sp, False))]), sp)
+                    )
+                arms.append(
+                    A.Arm(
+                        A.Pattern(sp, enum_name, v.name, mine, bool(count), module=enum_module),
+                        A.Block(sp, [A.Match(sp, A.Deref(sp, A.Name(sp, "b")), inner)]),
+                        sp,
+                    )
+                )
+            body = [A.Match(sp, A.Deref(sp, A.Name(sp, "a")), arms)]
+        else:
+            return False
+        fn = A.Function("eq", params, Type.BOOL, A.Block(sp, body), sp)
+        impl.functions = [fn]
+        return True
 
     @staticmethod
     def _signature(name: str, sig: A.Signature, types: list[Ty], ret: Ty) -> str:

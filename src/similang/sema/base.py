@@ -7,7 +7,7 @@ from typing import Any
 from similang import ast as A
 from similang.diagnostics import NO_SPAN, Diagnostic, Diagnostics, Span
 from similang.sema.names import Scopes
-from similang.types import ArrayType, NamedType, ParamType, Ty, Type
+from similang.types import ArrayType, EnumType, NamedType, ParamType, StructType, Ty, Type
 
 
 def known(span: Span, fallback: Span) -> Span:
@@ -186,6 +186,18 @@ class CheckerBase:
         raise NotImplementedError
 
     def _meets(self, ty: Ty, constraint: str) -> bool:
+        raise NotImplementedError
+
+    def _check_implied_impls(self) -> None:
+        raise NotImplementedError
+
+    def _operator_binary(self, e: A.Binary, ty: StructType | EnumType) -> Ty | None:
+        raise NotImplementedError
+
+    def _operator_unary(self, e: A.Unary, ty: StructType | EnumType) -> Ty:
+        raise NotImplementedError
+
+    def _operator_assign(self, stmt: A.Assign, ty: StructType | EnumType) -> None:
         raise NotImplementedError
 
     def _pack_index(self, e: A.Index, sym: A.Symbol) -> Ty:

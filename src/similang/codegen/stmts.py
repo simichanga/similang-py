@@ -196,6 +196,11 @@ class StmtMixin(CodeGenBase):
 
     def _assign(self, stmt: A.Assign) -> None:
         ty = stmt.target.ty
+        if stmt.op_fn is not None:  # p += q on a struct or enum: p = add(&p, &q)
+            slot = self._place_ptr(stmt.target)
+            result = self.b.call(self.functions[stmt.op_fn], [slot, self._address(stmt.value)])
+            self.b.store(result, slot)
+            return
         if isinstance(ty, ArrayType):  # `a = copy b;` or `a = move b;`: the elements are duplicated
             self._copy_array(self._array_storage(stmt.target).base, stmt.value, ty)
             return

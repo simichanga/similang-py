@@ -23,14 +23,14 @@ impl Shape for i32 {
 }
 
 fn total_area<T: Shape>(a: T, b: T) -> f64 {
-    return Shape::area(copy copy copy a) + Shape::area(copy copy copy b);
+    return Shape::area(copy a) + Shape::area(copy b);
 }
 
 fn most_sides<T: Shape + Ordered>(x: T, y: T) -> i32 {
     if x > y {
-        return Shape::sides(x);
+        return Shape::sides(copy x);
     }
-    return Shape::sides(y);
+    return Shape::sides(copy y);
 }
 
 fn main() -> i32 {

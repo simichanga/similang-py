@@ -27,7 +27,7 @@ error[E0248]: bool doesn't meet the constraint Ordered that T needs
 20 |     let d: Range<bool> = Range { low: true, high: false };
    |            ^^^^^^^^^^^ T is bool here
    |
-   = help: Ordered is met by the integer and float types
+   = help: Ordered is met by the numbers, and by a struct or enum with an `impl Ordered for ...`
 
 error[E0248]: bool doesn't meet the constraint Ordered that T needs
   --> generic_types.simi:20:26
@@ -35,7 +35,7 @@ error[E0248]: bool doesn't meet the constraint Ordered that T needs
 20 |     let d: Range<bool> = Range { low: true, high: false };
    |                          ^^^^^ T is bool here
    |
-   = help: Ordered is met by the integer and float types
+   = help: Ordered is met by the numbers, and by a struct or enum with an `impl Ordered for ...`
 
 error[E0236]: variant 'Some' takes 1 value(s), 2 given
   --> generic_types.simi:21:26

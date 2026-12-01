@@ -75,10 +75,10 @@ def test_generic_variadics_unify_every_argument(run: RunFn) -> None:
         'println("{} {}", largest(3, 9, 4), largest(big, 7, 2));',
         before=(
             "fn largest<T: Ordered>(first: T, rest: ...T) -> T {\n"
-            "    let best: T = first;\n"
+            "    let best: T = copy first;\n"
             "    let i: i32 = 0;\n"
-            "    while i < len(rest) { if rest[i] > best { best = rest[i]; } i += 1; }\n"
-            "    return best;\n"
+            "    while i < len(rest) { if rest[i] > best { best = copy rest[i]; } i += 1; }\n"
+            "    return move best;\n"
             "}\n"
         ),
     )

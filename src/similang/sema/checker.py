@@ -7,12 +7,14 @@ from similang.sema.exprs import ExprMixin
 from similang.sema.generics import GenericMixin
 from similang.sema.impls import ImplMixin
 from similang.sema.moves import MoveMixin
+from similang.sema.operators import OperatorMixin
 from similang.sema.stmts import StmtMixin
 from similang.sema.transfers import TransferMixin
 from similang.sema.variadics import VariadicMixin
 
 
 class Checker(
+    OperatorMixin,
     VariadicMixin,
     EscapeMixin,
     MoveMixin,

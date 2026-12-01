@@ -3,20 +3,20 @@ error[E0250]: '+' isn't available on T: its constraints don't provide it
   |
 9 |     return a + b;
   |              ^ T has no '+'
-help: add a constraint: T: Numeric
+help: add a constraint: T: Add
   |
-8 | fn add<T: Numeric>(a: T, b: T) -> T {
-  |         +++++++++
+8 | fn add<T: Add>(a: T, b: T) -> T {
+  |         +++++
 
 error[E0250]: '+' isn't available on T: its constraints don't provide it
   --> generics.simi:13:14
    |
 13 |     return a + a;
    |              ^ T has no '+'
-help: add the constraint: T: Eq + Numeric
+help: add the constraint: T: Eq + Add
    |
-12 | fn bump<T: Eq + Numeric>(a: T) -> T {
-   |              ++++++++++
+12 | fn bump<T: Eq + Add>(a: T) -> T {
+   |              ++++++
 
 error[E0247]: a literal can't be used with T, whose range isn't known
   --> generics.simi:17:16
@@ -45,7 +45,7 @@ error[E0248]: bool doesn't meet the constraint Ordered that T needs
 25 |     let a: bool = largest(true, false);
    |                   ^^^^^^^^^^^^^^^^^^^^ T is bool here
    |
-   = help: Ordered is met by the integer and float types
+   = help: Ordered is met by the numbers, and by a struct or enum with an `impl Ordered for ...`
 
 error[E0252]: 'largest' has 1 type parameter(s), 2 given
   --> generics.simi:26:18

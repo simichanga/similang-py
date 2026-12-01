@@ -98,6 +98,7 @@ class Unary(Expr):
     op: str  # "-" or "!"
     operand: Expr
     op_span: Span = field(default=NO_SPAN, kw_only=True)
+    op_fn: Symbol | None = field(default=None, kw_only=True)  # a struct or enum's impl of Neg, set by sema
 
 
 @dataclass(eq=False)
@@ -106,6 +107,10 @@ class Binary(Expr):
     left: Expr
     right: Expr
     op_span: Span = field(default=NO_SPAN, kw_only=True)
+    # on a struct or enum, sema sets the impl's function; `a > b` calls lt(b, a), `a <= b` is not lt(b, a), ...
+    op_fn: Symbol | None = field(default=None, kw_only=True)
+    op_swap: bool = field(default=False, kw_only=True)
+    op_negate: bool = field(default=False, kw_only=True)
 
 
 @dataclass(eq=False)
@@ -320,6 +325,7 @@ class Assign(Stmt):
     target: Place
     op: str  # "=", "+=", "-=", "*=", "/=", "%="
     value: Expr
+    op_fn: Symbol | None = field(default=None, kw_only=True)  # `p += q` on a struct or enum: the impl's add, ...
 
 
 @dataclass(eq=False)
@@ -552,6 +558,7 @@ class ImplBlock(ItemInfo):
     constraint_module: str | None = None  # the import alias in `impl alias::Shape for ...`
     constraint_span: Span = field(default=NO_SPAN, kw_only=True)
     type_span: Span = field(default=NO_SPAN, kw_only=True)
+    derive: bool = field(default=False, kw_only=True)  # `impl Eq for Point;`: the functions are written by the compiler
 
 
 Item = Function | Let | StructDecl | EnumDecl | ExternFn | ConstraintDecl | ImplBlock

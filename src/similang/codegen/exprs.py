@@ -128,6 +128,8 @@ class ExprMixin(CodeGenBase):
             case A.Deref():
                 return self.b.load(self._place_ptr(e))
             case A.Unary():
+                if e.op_fn is not None:  # unary minus on a struct or enum: its impl of Neg
+                    return self.b.call(self.functions[e.op_fn], [self._address(e.operand)])
                 v = self._expr(e.operand)
                 if e.op in ("!", "~"):
                     return self.b.not_(v)
@@ -188,9 +190,21 @@ class ExprMixin(CodeGenBase):
             agg = self.b.insert_value(agg, value, e.decl.slot(e.variant, i))
         return agg
 
+    def _address(self, e: A.Expr) -> ir.Value:
+        """Where `e` is, for an operator on a struct or enum, which takes its operands by address."""
+        if self._is_stored(e):
+            return self._place_ptr(e)  # type: ignore[arg-type]
+        slot = self._alloca(e.ty, "operand")  # a temporary: put it somewhere first
+        self.b.store(self._expr(e), slot)
+        return slot
+
     def _binary(self, e: A.Binary) -> ir.Value:
         if e.op in ("&&", "||"):
             return self._logical(e)
+        if e.op_fn is not None:  # an operator the struct or enum got from an impl
+            left, right = self._address(e.left), self._address(e.right)  # in the order written
+            result = self.b.call(self.functions[e.op_fn], [right, left] if e.op_swap else [left, right])
+            return self.b.not_(result) if e.op_negate else result
         lhs, rhs = self._expr(e.left), self._expr(e.right)
         operand_ty = e.left.ty
         if isinstance(operand_ty, PointerType):  # only == and != get this far

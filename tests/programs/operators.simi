@@ -1,0 +1,37 @@
+struct Vec2 { x: f64, y: f64 }
+struct Id { n: i32 }
+enum Color { Red, Green, Rgb(i32, i32, i32) }
+
+impl Add for Vec2 { fn add(a: *const Vec2, b: *const Vec2) -> Vec2 { return Vec2 { x: a.x + b.x, y: a.y + b.y }; } }
+impl Sub for Vec2 { fn sub(a: *const Vec2, b: *const Vec2) -> Vec2 { return Vec2 { x: a.x - b.x, y: a.y - b.y }; } }
+impl Mul for Vec2 { fn mul(a: *const Vec2, b: *const Vec2) -> Vec2 { return Vec2 { x: a.x * b.x, y: a.y * b.y }; } }
+impl Neg for Vec2 { fn neg(a: *const Vec2) -> Vec2 { return Vec2 { x: -a.x, y: -a.y }; } }
+impl Eq for Vec2;
+impl Eq for Id;
+impl Ordered for Id { fn lt(a: *const Id, b: *const Id) -> bool { return a.n < b.n; } }
+impl Eq for Color;
+
+fn sum<T: Add>(a: T, b: T) -> T { return a + b; }
+fn biggest<T: Ordered>(a: T, b: T) -> T { if a > b { return copy a; } return copy b; }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b; }
+
+fn main() -> i32 {
+    let p: Vec2 = Vec2 { x: 1.0, y: 2.0 };
+    let q: Vec2 = Vec2 { x: 10.0, y: 20.0 };
+    let r: Vec2 = p + q;
+    let s: Vec2 = -(q - p) * Vec2 { x: 2.0, y: 2.0 };
+    r += p;
+    println("{} {} {} {}", r.x, r.y, s.x, s.y);
+    println("{} {} {}", p == q, p == Vec2 { x: 1.0, y: 2.0 }, p != q);
+    let a: Id = Id { n: 3 };
+    let b: Id = Id { n: 8 };
+    println("{} {} {} {}", a < b, a <= b, a > b, a >= b);
+    println("{} {}", biggest(copy a, copy b).n, biggest(2, 9));
+    println("{} {}", sum(copy p, copy q).y, sum(1, 2));
+    println("{} {}", same(copy a, copy a), same(1.5, 2.5));
+    let c1: Color = Color::Rgb(1, 2, 3);
+    let c2: Color = Color::Rgb(1, 2, 3);
+    let c3: Color = Color::Rgb(1, 2, 4);
+    println("{} {} {} {}", c1 == c2, c1 == c3, c1 == Color::Red, Color::Green == Color::Green);
+    return 0;
+}

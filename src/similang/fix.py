@@ -52,7 +52,8 @@ def apply(text: str, edits: list[Edit]) -> str:
         located.append((begin, begin + length, edit.replacement))
     result = text
     limit = len(text) + 1
-    for begin, end, replacement in sorted(located, reverse=True):
+    # a generic function is checked once and again for each instance, so a diagnostic can arrive several times
+    for begin, end, replacement in sorted(set(located), reverse=True):
         if end > limit:
             continue
         result = result[:begin] + replacement + result[end:]

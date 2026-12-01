@@ -136,16 +136,17 @@ Each phase lands green in CI before the next one starts.
    references and the heap, with the safety checker as its own pass. Structs are nominal types; their
    fields live in a struct table beside the checker and the code generator rather than in
    the type, so a type can later refer to itself through a pointer. Still to come for
-   structs: array fields and `==`. (Struct globals are shipped: a struct literal of literals.)
+   structs: array fields. (Struct globals are shipped: a struct literal of literals. `==` is shipped as an
+   impl of `Eq`, derivable.)
 4. **Modules and interop.** `import "path" as name;` with qualified `name::item` access and
    `pub` (done, for functions, globals, structs and enums; names are always qualified,
    with no `use`; the standard library will ship as modules found in a std directory), `extern "C"` (done: scalars and
    pointers, with `sizeof`, enough to call malloc and free) and inline assembly. Extern signatures are limited to scalars and pointers
    until struct passing by value is lowered per platform ABI.
 5. **Generics.** (Slices 1 to 3 done; user-defined constraints are `constraint` blocks of signatures
-   with `impl C for Type` blocks, called as `C::f(x)` and dispatched statically; operators are not
-   granted by constraints, a decision deferred. Slices 1 and 2: generic functions, structs and enums with the built-in
-   constraints Eq, Printable, Ordered, Numeric, Integer, Signed and Float, checked once against them and
+   with `impl C for Type` blocks, called as `C::f(x)` and dispatched statically; operators come from Eq, Ordered,
+   Add, Sub, Mul, Div and Neg, which a struct or enum meets with an impl (shipped). Slices 1 and 2: generic functions, structs and enums with the built-in
+   constraints Eq, Printable, Add, Sub, Mul, Div, Neg, Ordered, Numeric, Integer, Signed and Float, checked once against them and
    instantiated per set of types by re-checking a pristine copy of the tree; type arguments
    inferred from arguments, fields and the wanted type, or written with `::<...>`. Next:
    user-defined constraints (the open question is how a type gets the functions: type-namespaced
