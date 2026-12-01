@@ -297,8 +297,8 @@ fn main() -> i32 {
 `&x` gives a `*mut` pointer to a `let` variable and a `*const` pointer to a `const` one. A writable
 pointer can be used where a read-only one is wanted, since that only gives up permission. The other
 way adds permission, so it has to be written: `p as *mut T`, which makes it visible in the code
-that you are writing through something that was declared read-only. The old spelling `*T` still
-works as `*mut T` and warns; `similang fix file.simi` rewrites it for you.
+that you are writing through something that was declared read-only. The old spelling `*T` is an
+error (E0272), and `similang fix file.simi` rewrites it as `*mut T` for you.
 
 `*p` reads or (on the left of `=`) writes what `p` points to; a field is reached through a
 pointer with `p.field`, and `p[i]` indexes raw memory from `p` with no length to check.

@@ -14,7 +14,7 @@ from similang.compiler import frontend
 from similang.diagnostics import UNTIL_EOL, CompileError, Diagnostics, SourceMap, Span
 
 # diagnostics whose first suggestion is always safe to apply
-APPLICABLE = frozenset({"W0005", "W0006", "E0264", "E0270"})
+APPLICABLE = frozenset({"E0272", "W0006", "E0264", "E0270"})
 MAX_ROUNDS = 5
 
 

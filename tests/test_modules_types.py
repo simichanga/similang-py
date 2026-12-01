@@ -38,7 +38,7 @@ fn main() -> i32 {
     let local: Point = Point { x: 9 };
     println("{} {}", p.x + p.y, local.x);
     println("{} {}", describe(shapes::Shape::Circle(2.0)), describe(shapes::Shape::Rect(copy p)));
-    let q: *shapes::Point = &p;
+    let q: *mut shapes::Point = &p;
     println("{} {}", q.y, sizeof(shapes::Point));
     return 0;
 }

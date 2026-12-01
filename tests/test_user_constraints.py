@@ -92,16 +92,16 @@ def test_constraint_functions_can_take_pointers_return_nothing_and_have_several_
     source = """
 struct Counter { n: i32 }
 constraint Bump {
-    fn bump(c: *Self, by: i32) -> void;
+    fn bump(c: *mut Self, by: i32) -> void;
     fn read(c: Self) -> i32;
     fn combine(a: Self, b: Self) -> Self;
 }
 impl Bump for Counter {
-    fn bump(c: *Counter, by: i32) -> void { c.n += by; }
+    fn bump(c: *mut Counter, by: i32) -> void { c.n += by; }
     fn read(c: Counter) -> i32 { return c.n; }
     fn combine(a: Counter, b: Counter) -> Counter { return Counter { n: a.n + b.n }; }
 }
-fn bump_twice<T: Bump>(c: *T) -> void { Bump::bump(c, 1); Bump::bump(c, 2); }
+fn bump_twice<T: Bump>(c: *mut T) -> void { Bump::bump(c, 1); Bump::bump(c, 2); }
 fn main() -> i32 {
     let c: Counter = Counter { n: 10 };
     bump_twice(&c);

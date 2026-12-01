@@ -500,13 +500,15 @@ Numbers print with `{}`, hex with `{:x}`, widths and precision as in `{:8.3}`.""
     "W0004": """A match arm that can never run.
 
 An earlier arm, or an earlier `_`, already handles every case this pattern could match.""",
-    "W0005": """A pointer type without const or mut.
+    "E0272": """A pointer type without const or mut.
 
-    let p: *i32 = &x;          // old spelling: still accepted, as *mut
+    let p: *i32 = &x;          // old spelling, no longer accepted
     let p: *mut i32 = &x;      // can be written through
     let q: *const i32 = &x;    // read-only
 
-Say which, so it is clear whether the pointer can change what it points to.""",
+Say which, so it is clear whether the pointer can change what it points to. `similang fix` rewrites
+the old spelling as `*mut`, which is what it used to mean; change it to `*const` where the pointer is
+only read through. This was warning W0005 before it became an error.""",
     "W0006": """A struct or enum copied without saying how.
 
 The same rule as E0264, reported as a warning. `similang fix` adds `copy` (or `move` for a returned

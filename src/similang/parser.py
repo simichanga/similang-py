@@ -231,12 +231,12 @@ class Parser:
                 mutable = False
             elif self._accept(T.MUT):
                 mutable = True
-            else:  # the old spelling, still accepted as *mut for now
+            else:  # the old spelling: reported, and read as *mut so the rest of the file is still checked
                 mutable = True
-                self.diags.warning("a pointer type should say const or mut", star.span, "W0005").primary(
+                self.diags.error("a pointer type must say const or mut", star.span, "E0272").primary(
                     "write *mut T, or *const T for a read-only pointer"
                 ).suggest(star.span.after(), "mut ", "say that it can be written through: *mut T").help(
-                    "*const T may only be read through; *mut T may be written through"
+                    "*const T may only be read through; *mut T may be written through; `similang fix` rewrites old code"
                 )
             return PointerType(self._type(), mutable)
         if self._accept(T.LBRACKET):

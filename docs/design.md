@@ -73,8 +73,8 @@ and errors that say what to write instead. The rules, decided with the owner:
   `const` one that can't, for locals, globals and parameters. (Shipped.)
 - **Pointers say whether they can be written through.** `*const T` and `*mut T`. A `*mut` can be
   used where a `*const` is wanted; adding write permission is `as *mut T`. `&x` takes its
-  permission from the variable. A string literal is only ever a `*const u8`. A bare `*T` is the
-  deprecated spelling of `*mut T`; `similang fix` rewrites it. (Shipped.)
+  permission from the variable. A string literal is only ever a `*const u8`. A bare `*T` was
+  deprecated and is now an error (E0272); `similang fix` rewrites it as `*mut T`. (Shipped.)
 - **Copying and moving are written down, for structs, enums and arrays.** A number, a bool or a
   pointer fits in a machine register, so it simply copies. Anything bigger, when it comes from a
   variable, field, element or dereference, is written `copy x` or `move x`; a freshly built value

@@ -113,7 +113,7 @@ def test_an_unconstrained_parameter_can_be_a_struct_or_enum_or_pointer(run: RunF
     source = """
 struct Point { x: i32, y: i32 }
 enum Shape { Dot, Ring(i32) }
-fn swap<T>(a: *T, b: *T) -> void {
+fn swap<T>(a: *mut T, b: *mut T) -> void {
     let t: T = copy *a;
     *a = copy *b;
     *b = move t;
@@ -280,7 +280,7 @@ def test_generic_call_errors(call: str, message: str) -> None:
 
 
 def test_an_instantiation_that_never_ends_is_stopped() -> None:
-    source = "fn f<T>(x: T) -> i32 { let p: *T = &x; return f(p); }\nfn main() -> i32 { return f(1); }\n"
+    source = "fn f<T>(x: T) -> i32 { let p: *mut T = &x; return f(p); }\nfn main() -> i32 { return f(1); }\n"
     assert any("nested instances" in m for m in errors_of(source))
 
 

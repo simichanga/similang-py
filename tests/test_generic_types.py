@@ -57,7 +57,7 @@ def test_a_generic_enum_in_a_function_signature_is_matched_by_shape(run: RunFn) 
     source = (
         PRELUDE
         + """
-fn find<T: Eq>(items: *T, n: i32, wanted: T) -> Option<i32> {
+fn find<T: Eq>(items: *mut T, n: i32, wanted: T) -> Option<i32> {
     for (let i: i32 = 0; i < n; i++) {
         if items[i] == wanted { return Option::Some(i); }
     }
@@ -130,10 +130,10 @@ fn main() -> i32 {
 
 def test_a_generic_struct_can_point_to_itself(run: RunFn) -> None:
     source = """
-struct Node<T> { value: T, next: *Node<T> }
-fn sum(list: *Node<i32>) -> i32 {
+struct Node<T> { value: T, next: *mut Node<T> }
+fn sum(list: *mut Node<i32>) -> i32 {
     let total: i32 = 0;
-    let cur: *Node<i32> = list;
+    let cur: *mut Node<i32> = list;
     while cur != null { total += cur.value; cur = cur.next; }
     return total;
 }

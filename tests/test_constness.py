@@ -10,7 +10,7 @@ from test_generics import render
 from similang.diagnostics import Span
 from similang.fix import Edit, apply
 
-from conftest import RunFn, diagnostics_of, errors_of, similang, warnings_of
+from conftest import RunFn, diagnostics_of, errors_of, similang
 
 
 def test_const_variables_params_and_globals_can_be_read_and_copied(run: RunFn) -> None:
@@ -148,12 +148,13 @@ def test_the_const_fix_suggests_let_and_the_pointer_fix_suggests_a_cast() -> Non
     assert "as *mut i32" in cast
 
 
-def test_the_old_pointer_spelling_still_works_but_warns() -> None:
+def test_a_pointer_type_must_say_const_or_mut() -> None:
     source = "fn main() -> i32 {\n    let x: i32 = 1;\n    let p: *i32 = &x;\n    return *p;\n}\n"
-    assert not errors_of(source)
-    assert any("should say const or mut" in w for w in warnings_of(source))
-    diag = next(d for d in diagnostics_of(source).warnings if d.code == "W0005")
+    assert any("must say const or mut" in m for m in errors_of(source))
+    diag = next(d for d in diagnostics_of(source).errors if d.code == "E0272")
     assert diag.suggestions and diag.suggestions[0].replacement == "mut "
+    # the file is still read as if it said *mut, so one mistake doesn't hide the others
+    assert [d.code for d in diagnostics_of(source).errors] == ["E0272"]
 
 
 # ---- similang fix ----
