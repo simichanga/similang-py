@@ -7,7 +7,7 @@ import pytest
 from similang.sema.printing import Placeholder, TemplateError, lower_placeholder, parse_template
 from similang.types import Type, int_range
 
-from conftest import RunFn
+from conftest import RunFn, errors_of
 
 
 def test_template_is_split_into_text_and_placeholders() -> None:
@@ -125,3 +125,25 @@ fn main() -> i32 {
 """
     _, out = run(source, opt=2)
     assert out == "1 2 3\n3\n"
+
+
+def test_a_byte_pointer_prints_as_text(run: RunFn) -> None:
+    source = (
+        'extern "C" fn malloc(size: usize) -> *mut u8;\n'
+        'extern "C" fn free(p: *mut u8) -> void;\n'
+        "fn main() -> i32 {\n"
+        '    let s: *const u8 = "hello" as *const u8;\n'
+        "    let buf: *mut u8 = malloc(8 as usize);\n"
+        "    buf[0] = 104 as u8; buf[1] = 105 as u8; buf[2] = 33 as u8; buf[3] = 0 as u8;\n"
+        '    println("{} {} {}", s, buf, 42);\n'
+        '    println("[{:8}] [{:>8}] [{:.3}] [{:<8}]", s, s, s, buf);\n'
+        "    free(buf);\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    assert run(source) == (0, "hello hi! 42\n[hello   ] [   hello] [hel] [hi!     ]\n")
+
+
+def test_other_pointers_still_can_not_be_printed() -> None:
+    got = errors_of('fn main() -> i32 { let n: i32 = 1; let p: *mut i32 = &n; println("{}", p); return 0; }\n')
+    assert any("can't print a value of type" in m for m in got), got

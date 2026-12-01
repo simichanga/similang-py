@@ -147,8 +147,11 @@ fn main() -> int {
   `{:08.3}` is a float in 8 columns with 3 decimals, zero-padded; `{:x}` prints an
   integer in hex (a negative one as its bit pattern at its own width); `{:c}` prints
   a `u8` as a character; `{{` and `}}` are literal braces. `{}` prints floats like
-  C's `%g`; use `{:.N}` for a fixed number of decimals. `printf` still works but
-  warns (W0003) and will be removed.
+  C's `%g`; use `{:.N}` for a fixed number of decimals. A `*const u8` or `*mut u8` prints as text, the
+  bytes up to the first zero byte, with `{}`, a width and alignment (`{:8}`, `{:>8}`) or a precision
+  (`{:.3}` is the first three bytes), so runtime text works like any other value; the pointer has to
+  point at bytes ending in a zero byte, as a string literal cast with `as *const u8` does.
+  `printf` still works but warns (W0003) and will be removed.
 - `arg(i)` returns the i-th integer program argument and `argc()` how many
   there are. With `run` they come from the command line after `--`; a native
   executable parses its own arguments and rejects anything that isn't a
@@ -976,8 +979,8 @@ native executable runs about 40 times faster than CPython on this benchmark.
 
 - No references, no borrow checking and no inline assembly, and `str` only holds literals. Arithmetic always wraps; there is no overflow checking
   yet.
-- Output is `print`/`println` only (strings must be literals), and there is no input, no files and no standard
-  library. Heap memory comes from `extern` malloc and free, and nothing is freed for you.
+- Output is `print`/`println` only (the template is a literal; text values are `*const u8`), and there is no
+  input and no files. Heap memory comes from `extern` malloc and free, and nothing is freed for you.
 - Arrays have a fixed size, local arrays can't be bigger than 16,384 elements in total, and a global
   array holds only numbers and bools.
 - Windows isn't tested or supported natively; use WSL.

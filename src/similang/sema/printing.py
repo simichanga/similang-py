@@ -204,7 +204,9 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
             )
             ok = False
             continue
-        if ty is Type.VOID or not isinstance(ty, Type):
+        if (ty is Type.VOID or not isinstance(ty, Type)) and not (
+            isinstance(ty, PointerType) and ty.pointee is Type.U8
+        ):
             what = "a void value" if ty is Type.VOID else f"a value of type {ty}"
             hint = (
                 "this call returns nothing"
@@ -218,8 +220,14 @@ def check_print(ck: CheckerBase, e: A.Call, newline: bool) -> None:
             ck.error("E0225", f"can't print {what}", arg.span).primary(f"{ty} has no printed form").help(hint)
             ok = False
             continue
+        lowered: Type
+        if isinstance(ty, PointerType):  # a *const u8 or *mut u8: bytes ending in NUL print as text
+            lowered = Type.STR
+        else:
+            assert isinstance(ty, Type)
+            lowered = ty
         try:
-            conv, kind = lower_placeholder(ph, ty)
+            conv, kind = lower_placeholder(ph, lowered)
         except TemplateError as err:
             ck.error("E0225", f"{err}", arg.span).primary(f"this is {ty}").secondary(
                 fmt.span, f"'{ph.text}' is the placeholder for it"

@@ -384,6 +384,8 @@ class ExprMixin(CodeGenBase):
     def _print_arg(self, v: ir.Value, ty: Ty, kind: str) -> ir.Value:
         """Convert an argument the way its planned printf conversion expects."""
         b = self.b
+        if kind == "str":  # a string literal, or a *const u8 / *mut u8 ending in NUL: passed as it is
+            return v
         assert isinstance(ty, Type)
         match kind:
             case "sext" | "zext" | "bits32":
