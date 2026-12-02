@@ -25,7 +25,7 @@ from similang import ast as A
 from similang.diagnostics import Span
 from similang.types import ArrayType, EnumType, PointerType, StructType, Ty, Type
 
-NARROW_POINTER_ARCHES = ("arm", "i386", "i486", "i586", "i686", "riscv32", "wasm32", "mips")
+POINTER_BITS = 64  # 32-bit targets are refused before code generation
 
 
 class DebugInfo:
@@ -35,8 +35,7 @@ class DebugInfo:
         self.m = module
         self.files = files
         self.relative = relative
-        arch = module.triple.split("-", 1)[0]
-        self.pointer_bits = 32 if arch.startswith(NARROW_POINTER_ARCHES) else 64
+        self.pointer_bits = POINTER_BITS
         self._file_nodes: dict[int, ir.DIValue] = {}
         self._types: dict[Ty, ir.DIValue | None] = {}
         self._locations: dict[tuple[int, int, int], ir.DIValue] = {}
@@ -110,7 +109,9 @@ class DebugInfo:
                 "line": line,
                 "scopeLine": line,
                 "type": subroutine,
-                "spFlags": ir.DIToken("DISPFlagDefinition | DISPFlagLocalToUnit"),
+                "spFlags": ir.DIToken(
+                    "DISPFlagDefinition | DISPFlagLocalToUnit" if func.linkage == "internal" else "DISPFlagDefinition"
+                ),
                 "unit": self.cu,
             },
             is_distinct=True,

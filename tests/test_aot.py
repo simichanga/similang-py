@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FIB = ROOT / "examples" / "fib.simi"
 HAS_CC = shutil.which("cc") is not None or shutil.which("gcc") is not None or shutil.which("clang") is not None
 unix = pytest.mark.skipif(sys.platform == "win32" or not HAS_CC, reason="needs a unix C toolchain")
+linux_exe = pytest.mark.skipif(
+    sys.platform != "linux" or not HAS_CC, reason="the system linker decides whether executables repeat"
+)
 
 ELF_MACHINES = {"x86_64-unknown-linux-gnu": 62, "aarch64-unknown-linux-gnu": 183, "riscv64-unknown-linux-gnu": 243}
 
@@ -129,7 +132,7 @@ def test_verbose_says_what_it_built_and_how_it_linked(tmp_path: Path) -> None:
     assert f"wrote {exe}" in proc.stderr and "bytes)" in proc.stderr
 
 
-@unix
+@linux_exe
 @pytest.mark.parametrize("flags", [["-O2"], ["-O0", "-g"]], ids=["optimised", "with-debug-info"])
 def test_reproducible_builds_are_identical_whichever_directory_they_were_made_in(
     tmp_path: Path, flags: list[str]
@@ -141,6 +144,22 @@ def test_reproducible_builds_are_identical_whichever_directory_they_were_made_in
         shutil.copy(FIB, directory / "p.simi")
         out = tmp_path / f"out{i}"
         proc = similang("build", "p.simi", "--reproducible", *flags, "-o", str(out), cwd=directory)
+        assert proc.returncode == 0, proc.stderr
+        outputs.append(out.read_bytes())
+    assert outputs[0] == outputs[1]
+
+
+@pytest.mark.parametrize("flags", [["-O2"], ["-O0", "-g"]], ids=["optimised", "with-debug-info"])
+def test_reproducible_object_files_are_identical_whichever_directory_they_were_made_in(
+    tmp_path: Path, flags: list[str]
+) -> None:
+    outputs = []
+    for i, where in enumerate(("a/deep/dir", "b")):
+        directory = tmp_path / where
+        directory.mkdir(parents=True)
+        shutil.copy(FIB, directory / "p.simi")
+        out = tmp_path / f"out{i}.o"
+        proc = similang("build", "p.simi", "--emit", "obj", "--reproducible", *flags, "-o", str(out), cwd=directory)
         assert proc.returncode == 0, proc.stderr
         outputs.append(out.read_bytes())
     assert outputs[0] == outputs[1]
@@ -159,7 +178,7 @@ def test_without_the_flag_debug_builds_remember_where_they_were_made(tmp_path: P
     assert outputs[0] != outputs[1]
 
 
-@unix
+@linux_exe
 def test_the_same_build_twice_gives_the_same_file(tmp_path: Path) -> None:
     a, b = tmp_path / "a", tmp_path / "b"
     assert similang("build", str(FIB), "-o", str(a)).returncode == 0

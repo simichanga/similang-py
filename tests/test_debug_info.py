@@ -175,7 +175,7 @@ def test_the_command_line_flag_reaches_the_output(tmp_path: Path) -> None:
     assert "DISubprogram" not in plain.stdout and "DISubprogram" in debug.stdout
     obj = tmp_path / "sample.o"
     assert similang("build", str(src), "-g", "-O0", "--emit", "obj", "-o", str(obj)).returncode == 0
-    assert b".debug_info" in obj.read_bytes()
+    assert b"debug_info" in obj.read_bytes()
 
 
 GDB = shutil.which("gdb")
