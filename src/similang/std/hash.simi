@@ -1,0 +1,52 @@
+// Hashing: `import "std/hash.simi" as hash;`
+//
+// A type can be a key in a std/map.simi map if it meets Hash and Eq. The numbers and bool meet Hash here, and
+// a String meets it in std/string.simi. To hash your own type, write an impl and mix your fields in:
+//
+//     impl hash::Hash for Point {
+//         fn hash(p: *const Point) -> u64 { return hash::combine(hash::of(&p.x), hash::of(&p.y)); }
+//     }
+//
+// The hash only has to agree with `==`: two keys that are equal must hash alike.
+
+pub constraint Hash {
+    fn hash(x: *const Self) -> u64;
+}
+
+// Spread the bits of a number, so that keys that differ a little end up far apart (a splitmix64 finalizer).
+pub fn mix(x: u64) -> u64 {
+    let z: u64 = x + 0x9e3779b97f4a7c15;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111eb;
+    return z ^ (z >> 31);
+}
+
+// The hash of a value that meets Hash.
+pub fn of<T: Hash>(x: *const T) -> u64 {
+    return Hash::hash(x);
+}
+
+// One hash made of two, for a type with several fields.
+pub fn combine(a: u64, b: u64) -> u64 {
+    return mix(a ^ (b + 0x9e3779b97f4a7c15 + (a << 6) + (a >> 2)));
+}
+
+impl Hash for i8 { fn hash(x: *const i8) -> u64 { return mix(*x as u64); } }
+impl Hash for i16 { fn hash(x: *const i16) -> u64 { return mix(*x as u64); } }
+impl Hash for i32 { fn hash(x: *const i32) -> u64 { return mix(*x as u64); } }
+impl Hash for i64 { fn hash(x: *const i64) -> u64 { return mix(*x as u64); } }
+impl Hash for isize { fn hash(x: *const isize) -> u64 { return mix(*x as u64); } }
+impl Hash for u8 { fn hash(x: *const u8) -> u64 { return mix(*x as u64); } }
+impl Hash for u16 { fn hash(x: *const u16) -> u64 { return mix(*x as u64); } }
+impl Hash for u32 { fn hash(x: *const u32) -> u64 { return mix(*x as u64); } }
+impl Hash for u64 { fn hash(x: *const u64) -> u64 { return mix(*x); } }
+impl Hash for usize { fn hash(x: *const usize) -> u64 { return mix(*x as u64); } }
+
+impl Hash for bool {
+    fn hash(x: *const bool) -> u64 {
+        if *x {
+            return mix(1);
+        }
+        return mix(0);
+    }
+}

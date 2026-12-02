@@ -1,0 +1,93 @@
+// A value that may be missing, and a result that may be an error: `import "std/option.simi" as option;`
+//
+//     let found: option::Option<i32> = option::Option::Some(5);
+//     println("{}", option::unwrap_or(found, 0));
+//
+// Both are ordinary enums, so they can be matched on like any other. Their helpers copy the payload out, so
+// the payload type must be copyable.
+
+pub enum Option<T> {
+    None,
+    Some(T),
+}
+
+pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+
+pub fn is_some<T>(o: *const Option<T>) -> bool {
+    match *o {
+        Option::Some(_) => {
+            return true;
+        }
+        Option::None => {
+            return false;
+        }
+    }
+}
+
+pub fn is_none<T>(o: *const Option<T>) -> bool {
+    return !is_some(o);
+}
+
+// The value, or a stop with a message if there isn't one.
+pub fn unwrap<T>(o: Option<T>) -> T {
+    match o {
+        Option::Some(v) => {
+            return move v;
+        }
+        Option::None => {
+            panic("unwrap of a None");
+        }
+    }
+}
+
+pub fn unwrap_or<T>(o: Option<T>, fallback: T) -> T {
+    match o {
+        Option::Some(v) => {
+            return move v;
+        }
+        Option::None => {
+            return move fallback;
+        }
+    }
+}
+
+pub fn is_ok<T, E>(r: *const Result<T, E>) -> bool {
+    match *r {
+        Result::Ok(_) => {
+            return true;
+        }
+        Result::Err(_) => {
+            return false;
+        }
+    }
+}
+
+pub fn is_err<T, E>(r: *const Result<T, E>) -> bool {
+    return !is_ok(r);
+}
+
+// The value, or a stop with a message if it is an error.
+pub fn unwrap_ok<T, E>(r: Result<T, E>) -> T {
+    match r {
+        Result::Ok(v) => {
+            return move v;
+        }
+        Result::Err(_) => {
+            panic("unwrap_ok of an Err");
+        }
+    }
+}
+
+pub fn unwrap_err<T, E>(r: Result<T, E>) -> E {
+    match r {
+        Result::Ok(_) => {
+            panic("unwrap_err of an Ok");
+        }
+        Result::Err(e) => {
+            return move e;
+        }
+    }
+}

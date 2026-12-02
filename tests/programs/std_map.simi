@@ -1,0 +1,50 @@
+import "std/map.simi" as map;
+import "std/string.simi" as string;
+import "std/option.simi" as option;
+import "std/hash.simi" as hash;
+
+fn word(text: *const u8) -> string::String { return string::from(text); }
+
+struct Point { x: i32, y: i32 }
+impl Eq for Point;
+impl hash::Hash for Point {
+    fn hash(p: *const Point) -> u64 { return hash::combine(hash::of(&p.x), hash::of(&p.y)); }
+}
+
+fn main() -> i32 {
+    let counts: map::Map<string::String, i32> = map::new();
+    let text: [*const u8; 6] = ["to" as *const u8, "be" as *const u8, "or" as *const u8, "not" as *const u8, "to" as *const u8, "be" as *const u8];
+    let i: i32 = 0;
+    while i < 6 {
+        let w: string::String = word(text[i]);
+        let at: *mut i32 = map::get(&counts, &w);
+        if at == null {
+            map::insert(&counts, move w, 1);
+        } else {
+            *at += 1;
+            string::destroy(&w);
+        }
+        i += 1;
+    }
+    let key: string::String = word("be" as *const u8);
+    println("{} {}", map::length(&counts), *map::get(&counts, &key));
+    string::destroy(&key);
+    let s: i32 = 0;
+    while s < map::slots(&counts) {
+        if map::occupied(&counts, s) { string::destroy(map::key_at(&counts, s)); }
+        s += 1;
+    }
+    map::destroy(&counts);
+
+    let grid: map::Map<Point, i32> = map::new();
+    map::insert(&grid, Point { x: 1, y: 2 }, 12);
+    map::insert(&grid, Point { x: 2, y: 1 }, 21);
+    let probe: Point = Point { x: 2, y: 1 };
+    println("{} {}", *map::get(&grid, &probe), map::length(&grid));
+    map::destroy(&grid);
+
+    let found: option::Option<i32> = option::Option::Some(5);
+    let none: option::Option<i32> = option::Option::None;
+    println("{} {} {}", option::unwrap_or(copy found, 0), option::unwrap_or(copy none, 9), option::is_some(&found));
+    return 0;
+}

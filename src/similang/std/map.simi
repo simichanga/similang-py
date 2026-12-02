@@ -1,0 +1,210 @@
+// A hash map: `import "std/map.simi" as map;`
+//
+//     import "std/string.simi" as string;
+//     let ages: map::Map<string::String, i32> = map::new();
+//     map::insert(&ages, string::from("ada" as *const u8), 36);
+//     let age: *mut i32 = map::get(&ages, &key);       // null if the key isn't there
+//     map::destroy(&ages);
+//
+// Keys need to meet Hash (std/hash.simi) and Eq. Open addressing with linear probing, so lookups are
+// O(1) on average. A Map owns its tables and is move-only: `copy m` is an error. Nothing is freed for you:
+// `map::destroy` frees the tables, and when keys or values own memory themselves (a String), free them first
+// by walking the slots (`map::slots`, `map::occupied`, `map::key_at`, `map::value_at`). Keys and values are
+// moved in and relocated when the table grows, never copied, so move-only types work. `insert` on a key that is
+// already there replaces the value, and does not free the old value or the key passed in, so with owning
+// types check `map::contains` first.
+
+import "std/hash.simi" as hash;
+
+extern "C" fn malloc(size: usize) -> *mut u8;
+extern "C" fn calloc(count: usize, size: usize) -> *mut u8;
+extern "C" fn free(p: *mut u8) -> void;
+extern "C" fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
+
+pub move struct Map<K, V> {
+    keys: *mut K,
+    vals: *mut V,
+    state: *mut u8,
+    len: i32,
+    used: i32,
+    cap: i32,
+}
+
+// An empty map; nothing is allocated until the first insert.
+pub fn new<K, V>() -> Map<K, V> {
+    return Map { keys: null, vals: null, state: null, len: 0, used: 0, cap: 0 };
+}
+
+// The number of keys.
+pub fn length<K, V>(m: *const Map<K, V>) -> i32 {
+    return m.len;
+}
+
+pub fn is_empty<K, V>(m: *const Map<K, V>) -> bool {
+    return m.len == 0;
+}
+
+// Where to start looking for a key with this hash, in a table of `cap` slots (a power of two).
+fn start(h: u64, cap: i32) -> i32 {
+    return (h & ((cap - 1) as u64)) as i32;
+}
+
+// Build bigger (or cleaned-up) tables and move every entry across.
+fn rebuild<K: hash::Hash + Eq, V>(m: *mut Map<K, V>, cap: i32) -> void {
+    let old_keys: *mut K = m.keys;
+    let old_vals: *mut V = m.vals;
+    let old_state: *mut u8 = m.state;
+    let old_cap: i32 = m.cap;
+    m.keys = malloc((cap as usize) * sizeof(K)) as *mut K;
+    m.vals = malloc((cap as usize) * sizeof(V)) as *mut V;
+    m.state = calloc(cap as usize, 1 as usize);
+    if m.keys == null or m.vals == null or m.state == null {
+        panic("Map ran out of memory");
+    }
+    m.cap = cap;
+    m.used = m.len;
+    let i: i32 = 0;
+    while i < old_cap {
+        if old_state[i] == 1 {
+            let at: i32 = start(hash::Hash::hash(&old_keys[i]), cap);
+            while m.state[at] != 0 {
+                at = (at + 1) & (cap - 1);
+            }
+            memcpy(&m.keys[at] as *mut u8, &old_keys[i] as *const u8, sizeof(K));
+            memcpy(&m.vals[at] as *mut u8, &old_vals[i] as *const u8, sizeof(V));
+            m.state[at] = 1;
+        }
+        i += 1;
+    }
+    if old_cap > 0 {
+        free(old_keys as *mut u8);
+        free(old_vals as *mut u8);
+        free(old_state);
+    }
+}
+
+// The slot holding `key`, or -1.
+fn find<K: hash::Hash + Eq, V>(m: *const Map<K, V>, key: *const K) -> i32 {
+    if m.cap == 0 {
+        return -1;
+    }
+    let at: i32 = start(hash::Hash::hash(key), m.cap);
+    while m.state[at] != 0 {
+        if m.state[at] == 1 and m.keys[at] == *key {
+            return at;
+        }
+        at = (at + 1) & (m.cap - 1);
+    }
+    return -1;
+}
+
+// Add a key and its value, or replace the value if the key is there. True if the key is new.
+pub fn insert<K: hash::Hash + Eq, V>(m: *mut Map<K, V>, key: K, val: V) -> bool {
+    if m.cap == 0 {
+        rebuild(m, 8);
+    } else if (m.used + 1) * 4 > m.cap * 3 {
+        let cap: i32 = m.cap;
+        if (m.len + 1) * 4 > m.cap * 3 {
+            cap = m.cap * 2;
+        }
+        rebuild(m, cap);
+    }
+    let at: i32 = start(hash::Hash::hash(&key), m.cap);
+    let tomb: i32 = -1;
+    while m.state[at] != 0 {
+        if m.state[at] == 1 and m.keys[at] == key {
+            m.vals[at] = move val;
+            return false;
+        }
+        if m.state[at] == 2 and tomb < 0 {
+            tomb = at;
+        }
+        at = (at + 1) & (m.cap - 1);
+    }
+    if tomb >= 0 {
+        at = tomb;
+    } else {
+        m.used += 1;
+    }
+    m.keys[at] = move key;
+    m.vals[at] = move val;
+    m.state[at] = 1;
+    m.len += 1;
+    return true;
+}
+
+// A pointer to the value for `key`, or null if the key isn't there. Valid until the map next changes.
+pub fn get<K: hash::Hash + Eq, V>(m: *const Map<K, V>, key: *const K) -> *mut V {
+    let at: i32 = find(m, key);
+    if at < 0 {
+        return null;
+    }
+    return &m.vals[at];
+}
+
+pub fn contains<K: hash::Hash + Eq, V>(m: *const Map<K, V>, key: *const K) -> bool {
+    return find(m, key) >= 0;
+}
+
+// Forget a key. True if it was there. The key and value that were stored are not freed.
+pub fn remove<K: hash::Hash + Eq, V>(m: *mut Map<K, V>, key: *const K) -> bool {
+    let at: i32 = find(m, key);
+    if at < 0 {
+        return false;
+    }
+    m.state[at] = 2;
+    m.len -= 1;
+    return true;
+}
+
+// Forget every key, keeping the tables.
+pub fn clear<K, V>(m: *mut Map<K, V>) -> void {
+    let i: i32 = 0;
+    while i < m.cap {
+        m.state[i] = 0;
+        i += 1;
+    }
+    m.len = 0;
+    m.used = 0;
+}
+
+// To walk a map: slots 0 up to `slots` are looked at in turn, and `occupied` says which hold a key.
+pub fn slots<K, V>(m: *const Map<K, V>) -> i32 {
+    return m.cap;
+}
+
+pub fn occupied<K, V>(m: *const Map<K, V>, i: i32) -> bool {
+    if i < 0 or i >= m.cap {
+        panic("Map slot out of range");
+    }
+    return m.state[i] == 1;
+}
+
+pub fn key_at<K, V>(m: *const Map<K, V>, i: i32) -> *mut K {
+    if i < 0 or i >= m.cap or m.state[i] != 1 {
+        panic("Map slot is empty or out of range");
+    }
+    return &m.keys[i];
+}
+
+pub fn value_at<K, V>(m: *const Map<K, V>, i: i32) -> *mut V {
+    if i < 0 or i >= m.cap or m.state[i] != 1 {
+        panic("Map slot is empty or out of range");
+    }
+    return &m.vals[i];
+}
+
+// Give the memory back. The map is empty afterwards and can be used again.
+pub fn destroy<K, V>(m: *mut Map<K, V>) -> void {
+    if m.cap > 0 {
+        free(m.keys as *mut u8);
+        free(m.vals as *mut u8);
+        free(m.state);
+    }
+    m.keys = null;
+    m.vals = null;
+    m.state = null;
+    m.len = 0;
+    m.used = 0;
+    m.cap = 0;
+}

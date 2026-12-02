@@ -10,6 +10,8 @@
 // makes a real copy. Nothing is freed for you; call `string::destroy`. Text is bytes, with no encoding; a zero
 // byte inside a string would end it for printing. A String can be compared with `==` and `<`, and joined with `+`.
 
+import "std/hash.simi" as hash;
+
 extern "C" fn realloc(p: *mut u8, size: usize) -> *mut u8;
 extern "C" fn free(p: *mut u8) -> void;
 extern "C" fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
@@ -320,5 +322,18 @@ impl Add for String {
         let out: String = clone(a);
         append(&out, b);
         return move out;
+    }
+}
+
+// A String is a hash key (std/map.simi): FNV-1a over its bytes, then mixed.
+impl hash::Hash for String {
+    fn hash(s: *const String) -> u64 {
+        let h: u64 = 0xcbf29ce484222325;
+        let i: i32 = 0;
+        while i < s.len {
+            h = (h ^ (s.data[i] as u64)) * 0x100000001b3;
+            i += 1;
+        }
+        return hash::mix(h);
     }
 }

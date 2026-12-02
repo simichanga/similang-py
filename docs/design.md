@@ -161,8 +161,8 @@ Each phase lands green in CI before the next one starts.
    each position being a type parameter of its own in the one-time check.) Needed so containers can be written in similang. Functions and
    structs generic over types, monomorphised, with named constraints.
 6. **Standard library written in similang.** Dynamic containers, strings and
-   formatting as ordinary modules over the allocator. `std/vec.simi` and `std/string.simi` are shipped (a path starting with `std/` is
-   resolved inside the package); a hash map comes next. Its prerequisites are all shipped: indexing a
+   formatting as ordinary modules over the allocator. `std/vec.simi`, `std/string.simi`, `std/hash.simi`, `std/map.simi` and `std/option.simi` are shipped (a
+   path starting with `std/` is resolved inside the package). Still to come: sorting, formatting, files and input. Its prerequisites are all shipped: indexing a
    pointer in a field, `panic`, move-only types, printing a `*const u8` as text, and inferring a generic call's
    type from the type its result is wanted as.
 7. **Platforms and tooling.** Windows, debug information, a debugger workflow,
