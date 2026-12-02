@@ -34,6 +34,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Install gdb, so the debug-information tests can drive a real debugger
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gdb
       - run: pip install -e ".[dev]"
       - run: pytest
 

@@ -166,8 +166,9 @@ Each phase lands green in CI before the next one starts.
    listing, and a growable hash set. Its prerequisites are all shipped: indexing a
    pointer in a field, `panic`, move-only types, printing a `*const u8` as text, and inferring a generic call's
    type from the type its result is wanted as.
-7. **Platforms and tooling.** Windows, debug information, a debugger workflow,
-   the AOT options above.
+7. **Platforms and tooling.** Debug information is shipped as DWARF (`build -g`): functions, source lines
+   and variables of scalar and pointer types, verified by driving gdb; struct, enum and array types are opaque
+   so far. Still to come: Windows (CodeView), the AOT options above, and a lldb check.
 8. **Profile-guided optimisation, properly.** See below.
 
 ## Things to verify early

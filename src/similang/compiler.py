@@ -44,6 +44,7 @@ class BuildOptions:
     instrument: bool = False
     native_entry: bool = False
     disabled_checks: frozenset[str] = frozenset()  # safety checks to leave out, e.g. {"null"}
+    debug: bool = False  # emit DWARF debug information, for gdb and lldb
 
     @property
     def speed_level(self) -> int:
@@ -110,6 +111,8 @@ def compile_to_llvm(comp: Compilation, options: BuildOptions | None = None) -> B
         profile=applied,
         decisions=build.decisions,
         disabled_checks=opts.disabled_checks,
+        debug_files=tuple(f.path for f in comp.sources.files) if opts.debug else None,
+        debug_optimized=opts.speed_level > 0,
     )
     module_ir = generate(comp.program, Path(comp.filename).stem, tm.triple, str(tm.target_data), cg_opts)
     module = llvm.parse_assembly(str(module_ir))

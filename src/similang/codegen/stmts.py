@@ -10,6 +10,7 @@ from similang.codegen.consts import (
     I32,
     ArrayStorage,
 )
+from similang.diagnostics import Span
 from similang.types import ArrayType, EnumType, Ty, Type
 
 
@@ -23,6 +24,15 @@ class StmtMixin(CodeGenBase):
         assert self._allocas is not None
         return self._allocas.alloca(self._lltype(ty), name=name)
 
+    def _at(self, span: Span) -> None:
+        """Instructions from here on belong to the source location `span`, for the debugger."""
+        if self.debug is not None:
+            self.b.debug_metadata = self.debug.location(span)
+
+    def _variable(self, slot: ir.Value, name: str, ty: Ty, span: Span, arg: int | None = None) -> None:
+        if self.debug is not None:
+            self.debug.variable(self.b, slot, name, ty, span, arg)
+
     def _function(self, fn: A.Function) -> None:
         assert fn.sym is not None
         func = self.functions[fn.sym]
@@ -32,10 +42,15 @@ class StmtMixin(CodeGenBase):
         self._allocas = ir.IRBuilder(entry)
         self._allocas.position_before(self._allocas.branch(body))
         self._builder = ir.IRBuilder(body)
+        if self.debug is not None:
+            self.debug.begin(fn, func)
+            self._at(fn.span)
         if self.opts.probes is not None:
             self._count(self.opts.probes.functions[fn.name].entry)
         args = iter(func.args)
-        for param in fn.params:
+        for number, param in enumerate(fn.params, start=1):
+            if param.sym is None:
+                continue
             assert param.sym is not None
             if isinstance(param.ty, ArrayType):
                 base, length = next(args), next(args)
@@ -47,6 +62,7 @@ class StmtMixin(CodeGenBase):
             slot = self._alloca(param.ty, f"{param.name}.addr")
             self.b.store(arg, slot)
             self.values[param.sym] = slot
+            self._variable(slot, param.name, param.ty, param.span, arg=number)
 
         self._block(fn.body)
         if not self.b.block.is_terminated:
@@ -56,6 +72,8 @@ class StmtMixin(CodeGenBase):
                 self.b.ret_void()
             else:
                 self.b.unreachable()
+        if self.debug is not None:
+            self.debug.end()
         self._builder = None
         self._allocas = None
 
@@ -66,6 +84,7 @@ class StmtMixin(CodeGenBase):
             self._stmt(stmt)
 
     def _stmt(self, stmt: A.Stmt) -> None:
+        self._at(stmt.span)
         match stmt:
             case A.Block():
                 self._block(stmt)
@@ -77,6 +96,7 @@ class StmtMixin(CodeGenBase):
                     slot = self._alloca(stmt.declared, stmt.name)
                     self.b.store(self._expr(stmt.init), slot)
                     self.values[stmt.sym] = slot
+                    self._variable(slot, stmt.name, stmt.declared, stmt.name_span if stmt.name_span.line else stmt.span)
             case A.Assign():
                 self._assign(stmt)
             case A.ExprStmt():
@@ -145,6 +165,7 @@ class StmtMixin(CodeGenBase):
 
         def run_arm(arm: A.Arm, block: ir.Block) -> None:
             self.b.position_at_end(block)
+            self._at(arm.span)
             variant = decl.variant(arm.pattern.variant) if arm.pattern.variant else None
             for i, binding in enumerate(arm.pattern.bindings):
                 if binding.sym is None or variant is None:
@@ -152,6 +173,7 @@ class StmtMixin(CodeGenBase):
                 slot = self._alloca(variant.payload[i], binding.name)
                 self.b.store(self.b.extract_value(value, decl.slot(variant.name, i)), slot)
                 self.values[binding.sym] = slot
+                self._variable(slot, binding.name, variant.payload[i], binding.span)
             self._block(arm.body)
             if not self.b.block.is_terminated:
                 self.b.branch(end_bb)
@@ -174,6 +196,7 @@ class StmtMixin(CodeGenBase):
 
         self.b.branch(cond_bb)
         self.b.position_at_end(cond_bb)
+        self._at(node.span)  # the condition is checked on the loop's own line, however the body ended
         if cond is None:
             self.b.branch(body_bb)
         else:

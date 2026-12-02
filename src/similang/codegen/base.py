@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from llvmlite import ir
 
+from similang import __version__
 from similang import ast as A
 from similang.codegen.consts import (
     I32,
@@ -14,6 +15,8 @@ from similang.codegen.consts import (
     Options,
     llvm_type,
 )
+from similang.codegen.debuginfo import DebugInfo
+from similang.diagnostics import Span
 from similang.profile import AppliedProfile, BranchNode
 from similang.types import ArrayType, EnumType, PointerType, StructType, Ty, Type
 
@@ -25,6 +28,11 @@ class CodeGenBase:
         self.module.triple = triple
         self.module.data_layout = data_layout
         self.opts = options or Options()
+        self.debug: DebugInfo | None = (
+            DebugInfo(self.module, self.opts.debug_files, f"similang {__version__}", self.opts.debug_optimized)
+            if self.opts.debug_files is not None
+            else None
+        )
         self.values: dict[A.Symbol, ir.Value | ArrayStorage] = {}  # variable -> its storage
         self.functions: dict[A.Symbol, ir.Function] = {}
         self.strings: dict[str, ir.Constant] = {}
@@ -107,6 +115,7 @@ class CodeGenBase:
         def _pack(self, lit: A.ArrayLit) -> list[ir.Value]: ...
         def _copy_array(self, dest_base: ir.Value, source: A.Expr, ty: ArrayType) -> None: ...
         def _array_storage(self, e: A.Expr) -> ArrayStorage: ...
+        def _at(self, span: Span) -> None: ...
         def _address(self, e: A.Expr) -> ir.Value: ...
         def _amount(self, e: A.Expr) -> ir.Value: ...
         def _init_into(self, base: ir.Value, decl: ArrayType, init: A.Expr) -> None: ...

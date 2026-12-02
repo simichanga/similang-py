@@ -85,6 +85,14 @@ def _parser() -> argparse.ArgumentParser:
         )
         cmd.add_argument("--config", type=Path, help="use pipeline settings found by 'similang tune'")
 
+    def add_debug(cmd: argparse.ArgumentParser) -> None:
+        cmd.add_argument(
+            "-g",
+            "--debug",
+            action="store_true",
+            help="write debug information (source lines, functions, variables) for gdb and lldb",
+        )
+
     def add_checks(cmd: argparse.ArgumentParser) -> None:
         cmd.add_argument(
             "--disable-check",
@@ -104,6 +112,7 @@ def _parser() -> argparse.ArgumentParser:
     add_checks(build)
     build.add_argument("-o", dest="output", type=Path, help="output path")
     build.add_argument("--emit", choices=("exe", "obj", "asm", "llvm"), default="exe", help="what to write")
+    add_debug(build)
 
     prof = add("profile", "run an instrumented build and record where it spends its time")
     prof.add_argument("-o", dest="output", type=Path, help="profile path (default: FILE.profile)")
@@ -122,6 +131,7 @@ def _parser() -> argparse.ArgumentParser:
     dump = add("dump", "print an intermediate form", opt_default=0)
     dump.add_argument("form", nargs="?", choices=("tokens", "ast", "llvm"), default="llvm")
     add_pgo(dump)
+    add_debug(dump)
     return p
 
 
@@ -141,7 +151,11 @@ def _split_program_args(argv: list[str]) -> tuple[list[str], list[int]]:
 
 
 def _build_options(args: argparse.Namespace, comp: Compilation) -> BuildOptions:
-    opts = BuildOptions(opt_level=args.opt, disabled_checks=frozenset(getattr(args, "disable_check", None) or ()))
+    opts = BuildOptions(
+        opt_level=args.opt,
+        disabled_checks=frozenset(getattr(args, "disable_check", None) or ()),
+        debug=bool(getattr(args, "debug", False)),
+    )
     if getattr(args, "config", None):
         try:
             opts.objective, opts.pipeline = load_config(args.config)
