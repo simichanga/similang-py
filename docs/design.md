@@ -168,7 +168,9 @@ Each phase lands green in CI before the next one starts.
    type from the type its result is wanted as.
 7. **Platforms and tooling.** Debug information is shipped as DWARF (`build -g`): functions, source lines
    and variables of scalar and pointer types, verified by driving gdb; struct, enum and array types are opaque
-   so far. Still to come: Windows (CodeView), the AOT options above, and a lldb check.
+   so far. AOT builds are shipped: `--target` (64-bit only, checked by running an aarch64 executable under QEMU), `--cc`,
+   `--static`, `--strip`, `--link-arg`, `--reproducible` and `-v`. Still to come: static and shared libraries
+   with exported functions, Windows (CodeView), and a lldb check.
 8. **Profile-guided optimisation, properly.** See below.
 
 ## Things to verify early

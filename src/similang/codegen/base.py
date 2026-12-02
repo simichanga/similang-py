@@ -29,7 +29,13 @@ class CodeGenBase:
         self.module.data_layout = data_layout
         self.opts = options or Options()
         self.debug: DebugInfo | None = (
-            DebugInfo(self.module, self.opts.debug_files, f"similang {__version__}", self.opts.debug_optimized)
+            DebugInfo(
+                self.module,
+                self.opts.debug_files,
+                f"similang {__version__}",
+                self.opts.debug_optimized,
+                self.opts.debug_relative,
+            )
             if self.opts.debug_files is not None
             else None
         )

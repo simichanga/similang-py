@@ -17,12 +17,15 @@ from similang.codegen.consts import SAFETY_CHECKS
 from similang.compiler import (
     BuildOptions,
     Compilation,
+    LinkOptions,
+    TargetError,
     compile_to_llvm,
     emit_assembly,
     emit_object,
     frontend,
     link,
     run_jit,
+    target_machine,
 )
 from similang.diagnostics import CompileError, Diagnostics, SourceMap, Span
 from similang.fix import fix_file
@@ -113,6 +116,21 @@ def _parser() -> argparse.ArgumentParser:
     build.add_argument("-o", dest="output", type=Path, help="output path")
     build.add_argument("--emit", choices=("exe", "obj", "asm", "llvm"), default="exe", help="what to write")
     add_debug(build)
+    build.add_argument("--target", metavar="TRIPLE", help="build for another system, e.g. aarch64-unknown-linux-gnu")
+    build.add_argument("--cc", metavar="CMD", help="the C compiler to link with, e.g. 'zig cc -target aarch64-linux'")
+    build.add_argument(
+        "--static", action="store_true", help="link the C library in, so nothing needs installing to run"
+    )
+    build.add_argument("--strip", action="store_true", help="leave the symbol table out of the executable")
+    build.add_argument(
+        "--link-arg",
+        action="append",
+        default=[],
+        metavar="ARG",
+        help="pass ARG to the linker; write it --link-arg=ARG (repeatable)",
+    )
+    build.add_argument("--reproducible", action="store_true", help="keep this machine's paths out of the output")
+    build.add_argument("-v", "--verbose", action="store_true", help="say what is built and the link command used")
 
     prof = add("profile", "run an instrumented build and record where it spends its time")
     prof.add_argument("-o", dest="output", type=Path, help="profile path (default: FILE.profile)")
@@ -155,7 +173,14 @@ def _build_options(args: argparse.Namespace, comp: Compilation) -> BuildOptions:
         opt_level=args.opt,
         disabled_checks=frozenset(getattr(args, "disable_check", None) or ()),
         debug=bool(getattr(args, "debug", False)),
+        target=getattr(args, "target", None),
+        reproducible=bool(getattr(args, "reproducible", False)),
     )
+    if opts.target:
+        try:
+            target_machine(opts.speed_level, triple=opts.target)  # reject a target that can't be built for, early
+        except TargetError as e:
+            raise UsageError(str(e)) from None
     if getattr(args, "config", None):
         try:
             opts.objective, opts.pipeline = load_config(args.config)
@@ -253,21 +278,33 @@ def _main(argv: list[str]) -> int:
         return run_jit(module, program_args, level).exit_code
 
     out: Path = args.output or args.file.with_suffix({"exe": "", "obj": ".o", "asm": ".s", "llvm": ".ll"}[args.emit])
+    target = opts.target
+    if args.verbose:
+        shown = target or "this machine"
+        print(
+            f"similang: building for {shown}, -O{level}, debug information {'on' if opts.debug else 'off'}",
+            file=sys.stderr,
+        )
     if args.emit == "llvm":
         out.write_text(str(module), encoding="utf-8")
     elif args.emit == "asm":
-        out.write_text(emit_assembly(module, level), encoding="utf-8")
+        out.write_text(emit_assembly(module, level, target), encoding="utf-8")
     elif args.emit == "obj":
-        out.write_bytes(emit_object(module, level))
+        out.write_bytes(emit_object(module, level, target))
     else:
+        lo = LinkOptions(cc=args.cc, static=args.static, strip=args.strip, args=list(args.link_arg), target=target)
         with tempfile.TemporaryDirectory() as tmp:
             obj = Path(tmp) / "out.o"
-            obj.write_bytes(emit_object(module, level))
+            obj.write_bytes(emit_object(module, level, target))
             try:
-                link(obj, out)
+                link(obj, out, lo)
             except (RuntimeError, subprocess.CalledProcessError) as e:
                 print(f"similang: link failed: {e}", file=sys.stderr)
                 return 1
+        if args.verbose:
+            print(f"similang: linked with: {' '.join(lo.command)}", file=sys.stderr)
+    if args.verbose:
+        print(f"similang: wrote {out} ({out.stat().st_size} bytes)", file=sys.stderr)
     return 0
 
 

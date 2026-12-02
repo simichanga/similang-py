@@ -29,9 +29,12 @@ NARROW_POINTER_ARCHES = ("arm", "i386", "i486", "i586", "i686", "riscv32", "wasm
 
 
 class DebugInfo:
-    def __init__(self, module: ir.Module, files: tuple[str, ...], producer: str, optimized: bool) -> None:
+    def __init__(
+        self, module: ir.Module, files: tuple[str, ...], producer: str, optimized: bool, relative: bool = False
+    ) -> None:
         self.m = module
         self.files = files
+        self.relative = relative
         arch = module.triple.split("-", 1)[0]
         self.pointer_bits = 32 if arch.startswith(NARROW_POINTER_ARCHES) else 64
         self._file_nodes: dict[int, ir.DIValue] = {}
@@ -69,8 +72,8 @@ class DebugInfo:
         node = self._file_nodes.get(index)
         if node is None:
             path = self.files[index] if 0 <= index < len(self.files) else "<unknown>"
-            if path.startswith("<"):  # <input>: there is no file to find
-                directory, name = "", path
+            if path.startswith("<") or (not os.path.isabs(path) and self.relative):
+                directory, name = "", path  # <input>, or a name kept relative on purpose: there is no directory to give
             else:
                 directory, name = os.path.split(os.path.abspath(path))
             node = self.m.add_debug_info("DIFile", {"filename": name, "directory": directory})

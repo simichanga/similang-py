@@ -82,4 +82,5 @@ class Options:
     decisions: Decisions = field(default_factory=Decisions)
     disabled_checks: frozenset[str] = frozenset()  # safety checks left out of the generated code
     debug_files: tuple[str, ...] | None = None  # the source files, in file-id order, when emitting debug information
+    debug_relative: bool = False  # keep file names relative, with no directory, for reproducible output
     debug_optimized: bool = False  # whether the code will be optimised, which the debug information records
