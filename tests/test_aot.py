@@ -210,7 +210,7 @@ def test_link_options_remember_the_command_that_was_run(tmp_path: Path) -> None:
         pytest.skip("needs a unix C toolchain")
     from similang.compiler import BuildOptions, build_executable, frontend
 
-    options = LinkOptions(strip=True, args=["-Wl,-z,noexecstack"])
+    options = LinkOptions(strip=True, args=["-w"])
     comp = frontend(FIB.read_text(encoding="utf-8"), str(FIB))
     build_executable(comp, BuildOptions(opt_level=0), tmp_path / "fib", options)
-    assert "-s" in options.command and "-Wl,-z,noexecstack" in options.command
+    assert "-s" in options.command and "-w" in options.command
