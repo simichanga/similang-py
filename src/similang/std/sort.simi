@@ -1,0 +1,198 @@
+// Sorting and searching: `import "std/sort.simi" as sort;`
+//
+//     let xs: [i32; 5] = [5, 2, 9, 1, 7];
+//     sort::array(xs);
+//     let v: vec::Vec<string::String> = ...;
+//     sort::vec(&v);
+//
+// The elements are ordered with `<`, so a type needs Ordered: the numbers have it, and a String or your own
+// struct meets it with an impl (`impl Ordered for T;` derives it). Elements are swapped by moving their bytes,
+// never copied, so move-only types such as String sort too. The sort is an introsort: quicksort with a
+// median-of-three pivot, insertion sort for short runs, and heapsort if the partitions turn out badly, so it
+// takes O(n log n) time whatever the input and is not stable. A buffer is a pointer and a length.
+
+import "std/vec.simi" as vec;
+
+extern "C" fn malloc(size: usize) -> *mut u8;
+extern "C" fn free(p: *mut u8) -> void;
+extern "C" fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
+
+// Swap two elements of a buffer, through `tmp`, a buffer of sizeof(T) bytes.
+fn swap<T>(p: *mut T, i: i32, j: i32, tmp: *mut u8) -> void {
+    if i == j {
+        return;
+    }
+    memcpy(tmp, &p[i] as *const u8, sizeof(T));
+    memcpy(&p[i] as *mut u8, &p[j] as *const u8, sizeof(T));
+    memcpy(&p[j] as *mut u8, tmp as *const u8, sizeof(T));
+}
+
+fn insertion<T: Ordered>(p: *mut T, lo: i32, hi: i32, tmp: *mut u8) -> void {
+    let i: i32 = lo + 1;
+    while i <= hi {
+        let k: i32 = i;
+        while k > lo and p[k] < p[k - 1] {
+            swap(p, k, k - 1, tmp);
+            k -= 1;
+        }
+        i += 1;
+    }
+}
+
+// Move the element at `root` down until the heap rule holds again, for the heap in p[lo .. lo + n].
+fn sift<T: Ordered>(p: *mut T, lo: i32, root: i32, n: i32, tmp: *mut u8) -> void {
+    let at: i32 = root;
+    while true {
+        let child: i32 = 2 * at + 1;
+        if child >= n {
+            return;
+        }
+        if child + 1 < n and p[lo + child] < p[lo + child + 1] {
+            child += 1;
+        }
+        if p[lo + at] < p[lo + child] {
+            swap(p, lo + at, lo + child, tmp);
+            at = child;
+        } else {
+            return;
+        }
+    }
+}
+
+fn heapsort<T: Ordered>(p: *mut T, lo: i32, hi: i32, tmp: *mut u8) -> void {
+    let n: i32 = hi - lo + 1;
+    let s: i32 = n / 2 - 1;
+    while s >= 0 {
+        sift(p, lo, s, n, tmp);
+        s -= 1;
+    }
+    let end: i32 = n - 1;
+    while end > 0 {
+        swap(p, lo, lo + end, tmp);
+        sift(p, lo, 0, end, tmp);
+        end -= 1;
+    }
+}
+
+fn introsort<T: Ordered>(p: *mut T, lo: i32, hi: i32, depth: i32, tmp: *mut u8) -> void {
+    let low: i32 = lo;
+    let high: i32 = hi;
+    let budget: i32 = depth;
+    while high - low + 1 > 16 {
+        if budget == 0 {
+            heapsort(p, low, high, tmp);
+            return;
+        }
+        budget -= 1;
+        // put the median of the first, middle and last element at the end, and partition around it
+        let mid: i32 = low + (high - low) / 2;
+        if p[mid] < p[low] {
+            swap(p, low, mid, tmp);
+        }
+        if p[high] < p[low] {
+            swap(p, low, high, tmp);
+        }
+        if p[mid] < p[high] {
+            swap(p, mid, high, tmp);
+        }
+        let store: i32 = low;
+        let j: i32 = low;
+        while j < high {
+            if p[j] < p[high] {
+                swap(p, store, j, tmp);
+                store += 1;
+            }
+            j += 1;
+        }
+        swap(p, store, high, tmp);
+        // recurse into the smaller side and loop on the larger, so the stack stays shallow
+        if store - low < high - store {
+            introsort(p, low, store - 1, budget, tmp);
+            low = store + 1;
+        } else {
+            introsort(p, store + 1, high, budget, tmp);
+            high = store - 1;
+        }
+    }
+    insertion(p, low, high, tmp);
+}
+
+// Sort `n` elements starting at `p`.
+pub fn raw<T: Ordered>(p: *mut T, n: i32) -> void {
+    if n < 2 {
+        return;
+    }
+    let tmp: *mut u8 = malloc(sizeof(T));
+    if tmp == null {
+        panic("sort ran out of memory");
+    }
+    let depth: i32 = 0;
+    let m: i32 = n;
+    while m > 1 {
+        depth += 2;
+        m = m / 2;
+    }
+    introsort(p, 0, n - 1, depth, tmp);
+    free(tmp);
+}
+
+// Sort an array in place.
+pub fn array<T: Ordered>(xs: [T]) -> void {
+    if len(xs) > 1 {
+        raw(&xs[0], len(xs));
+    }
+}
+
+// Sort a vector in place.
+pub fn vec<T: Ordered>(v: *mut vec::Vec<T>) -> void {
+    raw(vec::as_ptr(v), vec::length(v));
+}
+
+pub fn is_sorted<T: Ordered>(p: *const T, n: i32) -> bool {
+    let i: i32 = 1;
+    while i < n {
+        if p[i] < p[i - 1] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+// Reverse `n` elements in place.
+pub fn reverse<T>(p: *mut T, n: i32) -> void {
+    if n < 2 {
+        return;
+    }
+    let tmp: *mut u8 = malloc(sizeof(T));
+    if tmp == null {
+        panic("reverse ran out of memory");
+    }
+    let i: i32 = 0;
+    let j: i32 = n - 1;
+    while i < j {
+        swap(p, i, j, tmp);
+        i += 1;
+        j -= 1;
+    }
+    free(tmp);
+}
+
+// The index of an element equal to `x` in `n` sorted elements, or -1. Elements are compared by address, so
+// nothing is copied.
+pub fn find<T: Ordered>(p: *const T, n: i32, x: *const T) -> i32 {
+    let lo: i32 = 0;
+    let hi: i32 = n;
+    while lo < hi {
+        let mid: i32 = lo + (hi - lo) / 2;
+        if p[mid] < *x {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < n and !(*x < p[lo]) {
+        return lo;
+    }
+    return -1;
+}

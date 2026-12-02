@@ -35,6 +35,11 @@ pub fn length<T>(v: *const Vec<T>) -> i32 {
     return v.len;
 }
 
+// The buffer itself: `length` elements start here. Valid until the vector next grows.
+pub fn as_ptr<T>(v: *const Vec<T>) -> *mut T {
+    return v.data;
+}
+
 pub fn capacity<T>(v: *const Vec<T>) -> i32 {
     return v.cap;
 }

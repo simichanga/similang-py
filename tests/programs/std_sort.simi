@@ -1,0 +1,42 @@
+import "std/sort.simi" as sort;
+import "std/vec.simi" as vec;
+import "std/string.simi" as string;
+
+struct Person { age: i32, id: i32 }
+impl Eq for Person;
+impl Ordered for Person;
+
+fn main() -> i32 {
+    let xs: [i32; 8] = [5, 2, 9, 1, 7, 3, 3, 0];
+    sort::array(xs);
+    println("{} {} {} {} {} {} {} {}", xs[0], xs[1], xs[2], xs[3], xs[4], xs[5], xs[6], xs[7]);
+    let big: vec::Vec<i64> = vec::new();
+    let i: i32 = 0;
+    let seed: u64 = 12345;
+    while i < 5000 {
+        seed = seed * 6364136223846793005 + 1442695040888963407;
+        vec::push(&big, ((seed >> 33) % 1000) as i64);
+        i += 1;
+    }
+    sort::vec(&big);
+    println("{} {} {}", sort::is_sorted(vec::as_ptr(&big), vec::length(&big)), vec::get(&big, 0), vec::get(&big, 4999));
+    let key: i64 = 500;
+    let at: i32 = sort::find(vec::as_ptr(&big), vec::length(&big), &key);
+    println("{}", at >= 0 and vec::get(&big, at) == 500);
+    sort::reverse(vec::as_ptr(&big), vec::length(&big));
+    println("{}", vec::get(&big, 0) >= vec::get(&big, 4999));
+    let names: vec::Vec<string::String> = vec::new();
+    vec::push(&names, string::from("pear" as *const u8));
+    vec::push(&names, string::from("apple" as *const u8));
+    vec::push(&names, string::from("fig" as *const u8));
+    sort::vec(&names);
+    println("{} {} {}", string::as_ptr(vec::at(&names, 0)), string::as_ptr(vec::at(&names, 1)), string::as_ptr(vec::at(&names, 2)));
+    let k: i32 = 0;
+    while k < vec::length(&names) { string::destroy(vec::at(&names, k)); k += 1; }
+    vec::destroy(&names);
+    vec::destroy(&big);
+    let people: [Person; 3] = [Person { age: 30, id: 1 }, Person { age: 25, id: 2 }, Person { age: 30, id: 0 }];
+    sort::array(people);
+    println("{} {} {}", people[0].id, people[1].id, people[2].id);
+    return 0;
+}
