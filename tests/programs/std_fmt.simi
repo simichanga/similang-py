@@ -1,0 +1,40 @@
+import "std/fmt.simi" as fmt;
+import "std/string.simi" as string;
+
+struct Point { x: i32, y: i32 }
+impl fmt::Display for Point {
+    fn display(p: *const Point, out: *mut string::String) -> void {
+        let s: string::String = fmt::format("({}, {})" as *const u8, p.x, p.y);
+        string::append(out, &s);
+        string::destroy(&s);
+    }
+}
+
+fn main() -> i32 {
+    let name: string::String = string::from("Ada" as *const u8);
+    let s: string::String = fmt::format("{} is {} years old, {}% sure, {}" as *const u8, &name, 36, 99.5, true);
+    println("{}", string::as_ptr(&s));
+    string::destroy(&s);
+    fmt::showln("{} + {} = {}" as *const u8, 1, 2, 3);
+    let big: u64 = 18446744073709551615;
+    let low: i64 = 0 - 9223372036854775807 - 1;
+    fmt::showln("{{braces}} {} {} {}" as *const u8, 0 - 7, 255 as u8, big);
+    fmt::showln("{}" as *const u8, low);
+    fmt::showln("no args" as *const u8);
+    fmt::show("a={} " as *const u8, 1.0);
+    fmt::showln("b={}" as *const u8, 0.1 + 0.2);
+    let p: Point = Point { x: 3, y: 4 };
+    fmt::showln("point {} text {}" as *const u8, copy p, "lit" as *const u8);
+    let f: string::String = fmt::fixed(3.14159, 2);
+    let h: string::String = fmt::hex(255);
+    let b: string::String = fmt::binary(10);
+    println("{} {} {}", string::as_ptr(&f), string::as_ptr(&h), string::as_ptr(&b));
+    let col: string::String = string::from("42" as *const u8);
+    fmt::pad_left(&col, 6, 32);
+    let col2: string::String = string::from("ab" as *const u8);
+    fmt::pad_right(&col2, 5, 46);
+    println("[{}] [{}]", string::as_ptr(&col), string::as_ptr(&col2));
+    string::destroy(&name); string::destroy(&f); string::destroy(&h); string::destroy(&b);
+    string::destroy(&col); string::destroy(&col2);
+    return 0;
+}

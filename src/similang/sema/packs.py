@@ -45,7 +45,8 @@ def _rewrite_list(items: list[Any], pack: str, names: list[str], elems: tuple[Ty
     out: list[Any] = []
     for item in items:
         if isinstance(item, A.Spread) and isinstance(item.operand, A.Name) and item.operand.name == pack:
-            out.extend(A.Name(item.span, name) for name in names)
+            # each member is passed on as a copy, as `for x in args` takes one
+            out.extend(A.Transfer(item.span, "copy", A.Name(item.span, name), kw_span=item.span) for name in names)
         else:
             out.append(_rewrite(item, pack, names, elems))
     return out

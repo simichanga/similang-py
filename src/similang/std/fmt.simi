@@ -1,0 +1,279 @@
+// Building text: `import "std/fmt.simi" as fmt;`
+//
+//     let s: string::String = fmt::format("{} is {} years old, {}% sure" as *const u8, &name, 36, 99.5);
+//     fmt::showln("{} + {} = {}" as *const u8, 1, 2, 3);
+//
+// `format` takes a template and any number of arguments of any types that meet Display, and gives back a String.
+// Each `{}` takes the next argument; `{{` and `}}` are literal braces. The arguments are checked when the program
+// is built, the template when it runs: a template with more or fewer `{}` than arguments stops the program with a
+// run-time error. To format a String or a piece of text, pass a pointer to it (`&name`, or a `*const u8` such as a
+// string literal cast with `as *const u8`); an argument is copied into the call, so a String itself can't be one.
+//
+// The numbers, bool, text and Strings meet Display here. To format your own type, write an impl that appends
+// its text to `out`:
+//
+//     impl fmt::Display for Point {
+//         fn display(p: *const Point, out: *mut string::String) -> void {
+//             let s: string::String = fmt::format("({}, {})" as *const u8, p.x, p.y);
+//             string::append(out, &s);
+//             string::destroy(&s);
+//         }
+//     }
+
+import "std/string.simi" as string;
+
+extern "C" fn snprintf(buf: *mut u8, size: usize, template: *const u8, ...) -> i32;
+
+pub constraint Display {
+    fn display(x: *const Self, out: *mut string::String) -> void;
+}
+
+// Append the decimal digits of an unsigned number.
+pub fn push_unsigned(out: *mut string::String, n: u64) -> void {
+    let digits: [u8; 24] = [0; 24];
+    let count: i32 = 0;
+    let m: u64 = n;
+    if m == 0 {
+        digits[0] = 48;
+        count = 1;
+    }
+    while m > 0 {
+        digits[count] = ((m % 10) as u8) + 48;
+        m = m / 10;
+        count += 1;
+    }
+    while count > 0 {
+        count -= 1;
+        string::push_char(out, digits[count]);
+    }
+}
+
+// Append a signed number, with a minus sign if it is negative.
+pub fn push_signed(out: *mut string::String, n: i64) -> void {
+    if n < 0 {
+        string::push_char(out, 45);
+        push_unsigned(out, ((0 - (n + 1)) as u64) + 1);
+    } else {
+        push_unsigned(out, n as u64);
+    }
+}
+
+// Append a float the way println prints one: `%g`, so 2.5 is "2.5" and 3.0 is "3".
+pub fn push_float(out: *mut string::String, x: f64) -> void {
+    let buf: [u8; 64] = [0; 64];
+    snprintf(&buf[0], 64 as usize, "%g" as *const u8, x);
+    string::push_str(out, &buf[0] as *const u8);
+}
+
+// Append the text of a number in base 16 (lower case) or base 2.
+pub fn push_radix(out: *mut string::String, n: u64, base: u64) -> void {
+    if base < 2 or base > 16 {
+        panic("fmt: the base must be between 2 and 16");
+    }
+    let digits: [u8; 72] = [0; 72];
+    let count: i32 = 0;
+    let m: u64 = n;
+    if m == 0 {
+        digits[0] = 48;
+        count = 1;
+    }
+    while m > 0 {
+        let d: u8 = (m % base) as u8;
+        if d < 10 {
+            digits[count] = 48 + d;
+        } else {
+            digits[count] = 87 + d;
+        }
+        m = m / base;
+        count += 1;
+    }
+    while count > 0 {
+        count -= 1;
+        string::push_char(out, digits[count]);
+    }
+}
+
+// A float with exactly `decimals` digits after the point.
+pub fn fixed(x: f64, decimals: i32) -> string::String {
+    if decimals < 0 or decimals > 30 {
+        panic("fmt: the number of decimals must be between 0 and 30");
+    }
+    let buf: [u8; 96] = [0; 96];
+    snprintf(&buf[0], 96 as usize, "%.*f" as *const u8, decimals, x);
+    return string::from(&buf[0] as *const u8);
+}
+
+// A number in hex, with no prefix.
+pub fn hex(n: u64) -> string::String {
+    let s: string::String = string::new();
+    push_radix(&s, n, 16);
+    return move s;
+}
+
+pub fn binary(n: u64) -> string::String {
+    let s: string::String = string::new();
+    push_radix(&s, n, 2);
+    return move s;
+}
+
+// Pad on the left with `fill` until the string is `width` bytes long (to right-align a column).
+pub fn pad_left(s: *mut string::String, width: i32, fill: u8) -> void {
+    let missing: i32 = width - string::length(s);
+    if missing <= 0 {
+        return;
+    }
+    let padded: string::String = string::new();
+    let i: i32 = 0;
+    while i < missing {
+        string::push_char(&padded, fill);
+        i += 1;
+    }
+    string::append(&padded, s);
+    string::destroy(s);
+    *s = move padded;
+}
+
+// Pad on the right with `fill` until the string is `width` bytes long.
+pub fn pad_right(s: *mut string::String, width: i32, fill: u8) -> void {
+    while string::length(s) < width {
+        string::push_char(s, fill);
+    }
+}
+
+impl Display for i8 { fn display(x: *const i8, out: *mut string::String) -> void { push_signed(out, *x as i64); } }
+impl Display for i16 { fn display(x: *const i16, out: *mut string::String) -> void { push_signed(out, *x as i64); } }
+impl Display for i32 { fn display(x: *const i32, out: *mut string::String) -> void { push_signed(out, *x as i64); } }
+impl Display for i64 { fn display(x: *const i64, out: *mut string::String) -> void { push_signed(out, *x); } }
+impl Display for isize { fn display(x: *const isize, out: *mut string::String) -> void { push_signed(out, *x as i64); } }
+impl Display for u8 { fn display(x: *const u8, out: *mut string::String) -> void { push_unsigned(out, *x as u64); } }
+impl Display for u16 { fn display(x: *const u16, out: *mut string::String) -> void { push_unsigned(out, *x as u64); } }
+impl Display for u32 { fn display(x: *const u32, out: *mut string::String) -> void { push_unsigned(out, *x as u64); } }
+impl Display for u64 { fn display(x: *const u64, out: *mut string::String) -> void { push_unsigned(out, *x); } }
+impl Display for usize { fn display(x: *const usize, out: *mut string::String) -> void { push_unsigned(out, *x as u64); } }
+impl Display for f32 { fn display(x: *const f32, out: *mut string::String) -> void { push_float(out, *x as f64); } }
+impl Display for f64 { fn display(x: *const f64, out: *mut string::String) -> void { push_float(out, *x); } }
+
+impl Display for bool {
+    fn display(x: *const bool, out: *mut string::String) -> void {
+        if *x {
+            string::push_str(out, "true" as *const u8);
+        } else {
+            string::push_str(out, "false" as *const u8);
+        }
+    }
+}
+
+// Text: a string literal cast with `as *const u8`, or the text of a String.
+impl Display for *const u8 {
+    fn display(x: *const *const u8, out: *mut string::String) -> void {
+        if *x == null {
+            string::push_str(out, "(null)" as *const u8);
+        } else {
+            string::push_str(out, *x);
+        }
+    }
+}
+
+impl Display for *mut u8 {
+    fn display(x: *const *mut u8, out: *mut string::String) -> void {
+        if *x == null {
+            string::push_str(out, "(null)" as *const u8);
+        } else {
+            string::push_str(out, *x as *const u8);
+        }
+    }
+}
+
+// A pointer to a String, so that `format("{}", &name)` works.
+impl Display for *const string::String {
+    fn display(x: *const *const string::String, out: *mut string::String) -> void {
+        string::append(out, *x);
+    }
+}
+
+impl Display for *mut string::String {
+    fn display(x: *const *mut string::String, out: *mut string::String) -> void {
+        string::append(out, *x as *const string::String);
+    }
+}
+
+// Copy template text from `at` into `out` up to the next `{}`, which is skipped. Returns where to go on from.
+fn literal_until_hole(out: *mut string::String, template: *const u8, start: i32) -> i32 {
+    let at: i32 = start;
+    while template[at] != 0 {
+        if template[at] == 123 {
+            if template[at + 1] == 123 {
+                string::push_char(out, 123);
+                at += 2;
+            } else if template[at + 1] == 125 {
+                return at + 2;
+            } else {
+                panic("format: a '{' in the template must be written '{{' or be a '{}'");
+            }
+        } else if template[at] == 125 {
+            if template[at + 1] == 125 {
+                string::push_char(out, 125);
+                at += 2;
+            } else {
+                panic("format: a '}' in the template must be written '}}'");
+            }
+        } else {
+            string::push_char(out, template[at]);
+            at += 1;
+        }
+    }
+    panic("format: the template has fewer {} than there are arguments");
+}
+
+// Copy the rest of the template, which must have no `{}` left.
+fn finish(out: *mut string::String, template: *const u8, start: i32) -> void {
+    let at: i32 = start;
+    while template[at] != 0 {
+        if template[at] == 123 {
+            if template[at + 1] == 123 {
+                string::push_char(out, 123);
+                at += 2;
+            } else if template[at + 1] == 125 {
+                panic("format: the template has more {} than there are arguments");
+            } else {
+                panic("format: a '{' in the template must be written '{{' or be a '{}'");
+            }
+        } else if template[at] == 125 {
+            if template[at + 1] == 125 {
+                string::push_char(out, 125);
+                at += 2;
+            } else {
+                panic("format: a '}' in the template must be written '}}'");
+            }
+        } else {
+            string::push_char(out, template[at]);
+            at += 1;
+        }
+    }
+}
+
+// The text of a template with its `{}` filled by the arguments, in order.
+pub fn format<...Ts: Display>(template: *const u8, args: ...Ts) -> string::String {
+    let out: string::String = string::new();
+    let at: i32 = 0;
+    for x in args {
+        at = literal_until_hole(&out, template, at);
+        Display::display(&x, &out);
+    }
+    finish(&out, template, at);
+    return move out;
+}
+
+// Print formatted text, with no newline after it.
+pub fn show<...Ts: Display>(template: *const u8, args: ...Ts) -> void {
+    let s: string::String = format(template, ...args);
+    print("{}", string::as_ptr(&s));
+    string::destroy(&s);
+}
+
+// Print formatted text and a newline.
+pub fn showln<...Ts: Display>(template: *const u8, args: ...Ts) -> void {
+    let s: string::String = format(template, ...args);
+    println("{}", string::as_ptr(&s));
+    string::destroy(&s);
+}

@@ -133,3 +133,18 @@ fn c<...Ts: Printable>(args: ...Ts) -> void { println("{}", len(args)); show(...
         main="a(1, false, 3.5);",
     )
     assert run(source) == (0, "3\n  1\n  false\n  3.5\n")
+
+
+def test_forwarding_passes_each_member_on_as_a_copy(run: RunFn) -> None:
+    source = program(
+        """
+fn total<...Ts: Describe>(args: ...Ts) -> i32 {
+    let s: i32 = 0;
+    for x in args { s += Describe::describe(copy x); }
+    return s;
+}
+fn twice<...Ts: Describe>(args: ...Ts) -> i32 { return total(...args) + total(...args); }
+""",
+        main='let p: Point = Point { x: 1, y: 2 }; println("{}", twice(copy p, 10));',
+    )
+    assert run(source) == (0, "26\n")
