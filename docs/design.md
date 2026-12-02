@@ -1,7 +1,7 @@
 # Design notes and roadmap
 
 This file records where similang is going and why, so the work can be picked
-up in pieces. Everything under "Planned" is **not built yet**; the README only
+up in pieces. Everything under "Planned" is **not built yet**; the handbook only
 describes what ships.
 
 ## Principles
@@ -169,8 +169,8 @@ Each phase lands green in CI before the next one starts.
 7. **Platforms and tooling.** Debug information is shipped as DWARF (`build -g`): functions, source lines
    and variables of scalar and pointer types, verified by driving gdb; struct, enum and array types are opaque
    so far. AOT builds are shipped: `--target` (64-bit only, checked by running an aarch64 executable under QEMU), `--cc`,
-   `--static`, `--strip`, `--link-arg`, `--reproducible` and `-v`. Still to come: static and shared libraries
-   with exported functions, Windows (CodeView), and a lldb check.
+   `--static`, `--strip`, `--link-arg`, `--reproducible` and `-v`. Libraries are shipped: `export "C" fn`, `--emit lib` and
+   `--emit shared`, and a generated C header. Still to come: Windows (CodeView) and a lldb check.
 8. **Profile-guided optimisation, properly.** See below.
 
 ## Things to verify early
