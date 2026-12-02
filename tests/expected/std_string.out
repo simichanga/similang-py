@@ -1,0 +1,11 @@
+hello, world! has 13 bytes
+HELLO, WORLD! | hello, world!
+false false true
+hello, world!HELLO, WORLD!
+7 false true
+true false
+[world] 5
+-90210 9223372036854775807 -9223372036854775808
+true -90210
+false -90210
+[] true false

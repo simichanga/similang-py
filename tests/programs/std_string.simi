@@ -1,0 +1,32 @@
+import "std/string.simi" as string;
+
+fn main() -> i32 {
+    let s: string::String = string::from("hello" as *const u8);
+    string::push_str(&s, ", world" as *const u8);
+    string::push_char(&s, 33);
+    println("{} has {} bytes", string::as_ptr(&s), string::length(&s));
+    let t: string::String = string::clone(&s);
+    string::to_upper(&t);
+    println("{} | {}", string::as_ptr(&t), string::as_ptr(&s));
+    println("{} {} {}", s == t, s < t, t < s);
+    let joined: string::String = s + t;
+    println("{}", string::as_ptr(&joined));
+    println("{} {} {}", string::find(&s, "world" as *const u8), string::contains(&s, "xyz" as *const u8), string::starts_with(&s, "hell" as *const u8));
+    println("{} {}", string::ends_with(&s, "d!" as *const u8), string::ends_with(&s, "hello" as *const u8));
+    let part: string::String = string::slice(&s, 7, 5);
+    println("[{}] {}", string::as_ptr(&part), string::length(&part));
+    let n: string::String = string::from_int(0 - 90210);
+    let big: string::String = string::from_int(9223372036854775807);
+    let small: string::String = string::from_int(0 - 9223372036854775807 - 1);
+    println("{} {} {}", string::as_ptr(&n), string::as_ptr(&big), string::as_ptr(&small));
+    let parsed: i64 = 0;
+    let ok: bool = string::parse_int(&n, &parsed);
+    println("{} {}", ok, parsed);
+    let bad: string::String = string::from("12x" as *const u8);
+    println("{} {}", string::parse_int(&bad, &parsed), parsed);
+    let e: string::String = string::new();
+    println("[{}] {} {}", string::as_ptr(&e), string::is_empty(&e), string::parse_int(&e, &parsed));
+    string::destroy(&s); string::destroy(&t); string::destroy(&joined); string::destroy(&part);
+    string::destroy(&n); string::destroy(&big); string::destroy(&small); string::destroy(&bad); string::destroy(&e);
+    return 0;
+}
