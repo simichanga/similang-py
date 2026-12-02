@@ -98,14 +98,16 @@ def is_host(triple: str | None) -> bool:
     return triple is None or _normal(triple) == _normal(llvm.get_process_triple())
 
 
-def frontend(source: str, filename: str = "<input>", read: Callable[[Path], str] = read_file) -> Compilation:
+def frontend(
+    source: str, filename: str = "<input>", read: Callable[[Path], str] = read_file, library: bool = False
+) -> Compilation:
     """Load (with the files it imports), lex, parse and check. Raises CompileError if anything is wrong.
 
     Imports are paths relative to `filename`; `read` fetches a file's text and is how tests supply modules.
     """
     comp = Compilation(source, filename)
     program, comp.source = load_program(source, filename, comp.sources, comp.diagnostics, read)
-    check(program, comp.diagnostics)
+    check(program, comp.diagnostics, library)
     if comp.diagnostics.has_errors():
         raise CompileError(comp.diagnostics, comp.sources)
     comp.program = program
@@ -258,6 +260,7 @@ class LinkOptions:
     strip: bool = False  # leave the symbol table out
     args: list[str] = field(default_factory=list)  # anything else for the linker
     target: str | None = None  # the triple the object was built for, if it isn't this machine's
+    shared: bool = False  # make a shared library rather than an executable
     command: list[str] = field(default_factory=list)  # filled in by link(): the command that was run
 
 
@@ -286,6 +289,8 @@ def link(obj: Path, output: Path, options: LinkOptions | None = None) -> None:
     if opts.target and "clang" in Path(command[0]).name:
         command.append(f"--target={opts.target}")
     command += [str(obj), "-o", str(output)]
+    if opts.shared:
+        command.append("-dynamiclib" if sys.platform == "darwin" and is_host(opts.target) else "-shared")
     if opts.static:
         command.append("-static")
     if opts.strip:
@@ -293,6 +298,26 @@ def link(obj: Path, output: Path, options: LinkOptions | None = None) -> None:
     command += opts.args
     opts.command = command
     subprocess.run(command, check=True)
+
+
+def archive(obj: Path, output: Path, ar: str | None = None) -> list[str]:
+    """Pack an object file into a static library, with the index a linker looks symbols up in. Returns the command."""
+    wanted = ar or os.environ.get("AR")
+    if wanted:
+        parts = shlex.split(wanted)
+        found = shutil.which(parts[0]) if parts else None
+        if found is None:
+            raise RuntimeError(f"can't find the archiver '{wanted}'")
+        command = [found, *parts[1:]]
+    else:
+        found = next((p for name in ("ar", "llvm-ar") if (p := shutil.which(name))), None)
+        if found is None:
+            raise RuntimeError("no archiver found (ar or llvm-ar) to make a static library; use --ar, or --emit obj")
+        command = [found]
+    output.unlink(missing_ok=True)  # `ar` adds to a library that is already there
+    command += ["rcs", str(output), str(obj)]
+    subprocess.run(command, check=True)
+    return command
 
 
 def build_executable(

@@ -50,8 +50,9 @@ class CodeGen(ExprMixin, StmtMixin, ArrayMixin, ProfileMixin, EntryMixin, Runtim
         for fn in program.functions:
             assert fn.sym is not None
             fnty = ir.FunctionType(self._lltype(fn.ret), [t for p in fn.params for t in self._param_types(p.ty)])
-            func = ir.Function(self.module, fnty, name=MAIN_FUNCTION if fn.name == "main" else fn.name)
-            func.linkage = "internal"
+            name = MAIN_FUNCTION if fn.name == "main" else (fn.export_name if fn.export else fn.name)
+            func = ir.Function(self.module, fnty, name=name)
+            func.linkage = "external" if fn.export else "internal"  # an exported function is the library's interface
             for attr in sorted(self.opts.decisions.function_attrs.get(fn.name, ())):
                 func.attributes.add(attr)
             self.functions[fn.sym] = func

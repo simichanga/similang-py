@@ -83,6 +83,7 @@ class T(Enum):
     ENUM = auto()
     NULL = auto()
     EXTERN = auto()
+    EXPORT = auto()
     IMPORT = auto()
     PUB = auto()
     CONSTRAINT = auto()
@@ -118,6 +119,7 @@ KEYWORDS: dict[str, T] = {
     "enum": T.ENUM,
     "null": T.NULL,
     "extern": T.EXTERN,
+    "export": T.EXPORT,
     "import": T.IMPORT,
     "pub": T.PUB,
     "constraint": T.CONSTRAINT,

@@ -344,6 +344,14 @@ A struct or enum declared with `move` owns something, such as heap memory, that 
 would leave shared between two values, so freeing one would break the other. It can be moved, passed by
 pointer, and compared, but not copied; a type that holds one is move-only too. To duplicate it, write a
 function that makes a real copy.""",
+    "E0278": """An exported function that a library can't offer.
+
+    export "C" fn add(a: i32, b: i32) -> i32 { return a + b; }
+
+An exported function keeps its plain name, so C sees one function of that name: it can't be exported
+twice, can't share its name with another function, and `main` is the program's entry point, not an export.
+It can't be generic either, because C can't choose the type. Give the exports different names, or write
+one export for each type you need that calls the generic function.""",
     "E0277": """A match tried to copy a move-only value out.
 
 A `match` binding copies the value of the variant it names. A move-only type can't be copied, so the

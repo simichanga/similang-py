@@ -11,5 +11,8 @@ from similang.sema.names import BUILTINS, RESERVED_NAMES
 __all__ = ["BUILTINS", "RESERVED_NAMES", "Checker", "always_returns", "check"]
 
 
-def check(program: A.Program, diags: Diagnostics) -> None:
-    Checker(diags).check(program)
+def check(program: A.Program, diags: Diagnostics, library: bool = False) -> None:
+    """Check a program; a library has exported functions instead of a `main`."""
+    checker = Checker(diags)
+    checker.library = library
+    checker.check(program)

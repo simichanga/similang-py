@@ -152,7 +152,7 @@ class Parser:
         depth = 0
         while not self._at(T.EOF):
             if depth == 0 and self._at(
-                T.FN, T.LET, T.CONST, T.STRUCT, T.ENUM, T.EXTERN, T.IMPORT, T.PUB, T.CONSTRAINT, T.IMPL
+                T.FN, T.LET, T.CONST, T.STRUCT, T.ENUM, T.EXTERN, T.EXPORT, T.IMPORT, T.PUB, T.CONSTRAINT, T.IMPL
             ):
                 return
             if self._at(T.LBRACE):
@@ -202,6 +202,8 @@ class Parser:
                     item.move_only = move_tok is not None
                 elif self._at(T.EXTERN):
                     item = self._extern()
+                elif self._at(T.EXPORT):
+                    item = self._export()
                 elif self._at(T.CONSTRAINT):
                     item = self._constraint()
                 elif self._at(T.IMPL):
@@ -216,8 +218,8 @@ class Parser:
                     item = self._impl()
                 else:
                     self._fail(
-                        f"expected 'fn', 'struct', 'enum', 'constraint', 'impl', 'extern' or 'let' at top level, "
-                        f"found {self.tok.describe()}",
+                        "expected 'fn', 'struct', 'enum', 'constraint', 'impl', 'extern', 'export' or 'let' "
+                        f"at top level, found {self.tok.describe()}",
                         code="E0101",
                         label="expected a function, type or global",
                         help=(
@@ -407,6 +409,19 @@ class Parser:
             constraint_span=first.span,
             type_span=ty_span,
         )
+
+    def _export(self) -> A.Function:
+        """export "C" fn name(a: T) -> R { ... }  a function C code can call."""
+        self._expect(T.EXPORT, "'export'")
+        abi = self._expect(T.STRING, 'the calling convention, "C"')
+        if abi.value != "C":
+            self.diags.error(f"unknown calling convention {abi.value!r}", abi.span, "E0108").primary(
+                'only "C" is supported'
+            ).help('write export "C" fn name(...) -> T { ... }')
+        fn = self._function()
+        fn.export = True
+        fn.export_name = fn.name
+        return fn
 
     def _extern(self) -> A.ExternFn:
         """extern "C" fn name(a: T, b: U) -> R;"""

@@ -438,6 +438,8 @@ class Function(ItemInfo):
     ret_span: Span = field(default=NO_SPAN, kw_only=True)
     sym: Symbol | None = field(default=None, kw_only=True)
     type_params: list[TypeParam] = field(default_factory=list, kw_only=True)  # fn name<T, U: Numeric>(...)
+    export: bool = field(default=False, kw_only=True)  # `export "C" fn`: callable from C, under its plain name
+    export_name: str = field(default="", kw_only=True)  # the name C sees, which a module prefix doesn't change
 
 
 @dataclass(eq=False)

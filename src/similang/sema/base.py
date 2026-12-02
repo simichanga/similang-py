@@ -71,6 +71,7 @@ class CheckerBase:
         self.self_types: dict[int, dict[str, Ty]] = {}  # an impl function -> what Self means in it
         self.expected: Ty | None = None  # the type the expression about to be checked is wanted as, if known
         self.loop_depth = 0
+        self.library = False  # building a library: no `main` is needed
         self.pack_ok = False  # a pack parameter may be named right now (as the argument of len)
 
     def error(self, code: str, message: str, span: Span) -> Diagnostic:

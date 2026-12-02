@@ -65,11 +65,19 @@ class DeclMixin(CheckerBase):
             if isinstance(item, A.Let):
                 self._global(item)
             elif item.type_params:
+                if item.export:
+                    self.error(
+                        "E0278", "an exported function can't be generic", known(item.name_span, item.span)
+                    ).primary("C can't pick a type").help(
+                        "export a function for each type you need, calling the generic one"
+                    )
                 self._declare_generic(item)
             else:
                 for p in item.params:
                     p.ty = self._resolve(p.ty, known(p.type_span, p.span))
                 item.ret = self._resolve(item.ret, known(item.ret_span, item.span))
+                if item.export:
+                    self._declare_export(item)
                 params: list[Ty] = [p.ty for p in item.params]
                 span = known(item.name_span, item.span)
                 symbol = A.Symbol(
@@ -88,6 +96,7 @@ class DeclMixin(CheckerBase):
 
         program.items.extend(self.impl_fns)  # the functions of impl blocks are ordinary functions from here on
         self._check_main(program)
+        self._check_exports(program)
         for fn in program.functions:
             self._enter(fn.module)
             self.type_args = self.self_types.get(id(fn), {})  # inside an impl, Self is the type it is for
@@ -337,17 +346,54 @@ class DeclMixin(CheckerBase):
         item.sym = self.scopes.declare(symbol)
         self.externs.setdefault(item.name, item.sym)
 
-    def _check_c_type(self, ty: Ty, span: Span, what: str) -> None:
+    def _check_c_type(self, ty: Ty, span: Span, what: str, owner: str = "an extern function") -> None:
         if ty is Type.ERROR or isinstance(ty, PointerType) or ty in self.C_SCALARS:
             return
-        self.error("E0241", f"{ty} can't be {what} of an extern function", span).primary(
-            "not allowed across the C boundary"
-        ).help(
-            "extern functions take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; "
+        self.error("E0241", f"{ty} can't be {what} of {owner}", span).primary("not allowed across the C boundary").help(
+            f"{owner.split(' ', 1)[1]}s take i32, u32, i64, u64, isize, usize, f32, f64 and pointers; "
             "pass anything else by pointer, and widen small integers to i32"
         )
 
+    def _check_exports(self, program: A.Program) -> None:
+        """Every `export "C" fn` has a name of its own, among the exports and among all the functions."""
+        taken: dict[str, A.Function] = {}
+        for fn in program.functions:
+            if not fn.export:
+                taken.setdefault(fn.name, fn)
+        seen: dict[str, A.Function] = {}
+        for fn in program.functions:
+            if not fn.export:
+                continue
+            where = known(fn.name_span, fn.span)
+            first = seen.setdefault(fn.export_name, fn)
+            if first is not fn:
+                self.error("E0278", f"'{fn.export_name}' is exported twice", where).primary(
+                    "C sees one function of this name"
+                ).secondary(known(first.name_span, first.span), "first exported here").help(
+                    "give one of them another name"
+                )
+            elif fn.export_name in taken:
+                self.error(
+                    "E0278", f"the exported name '{fn.export_name}' is already used by a function", where
+                ).primary("C would see two functions of this name").secondary(
+                    known(taken[fn.export_name].name_span, taken[fn.export_name].span), "used here"
+                ).help("rename one of them")
+
+    def _declare_export(self, fn: A.Function) -> None:
+        """What an exported function may be: no type parameters, not `main`, and only types C can pass."""
+        where = known(fn.name_span, fn.span)
+        if fn.export_name == "main":
+            self.error("E0278", "'main' can't be exported", where).primary("the program entry point").help(
+                "a library has exported functions instead of a main"
+            )
+        for p in fn.params:
+            self._check_c_type(p.ty, known(p.type_span, p.span), "a parameter", "an exported function")
+        if fn.ret is not Type.VOID:
+            self._check_c_type(fn.ret, known(fn.ret_span, fn.span), "the return type", "an exported function")
+
     def _check_main(self, program: A.Program) -> None:
+        if self.library:
+            return
         main = next((f for f in program.functions if f.name == "main"), None)
         if main is None:
             file = program.items[0].span.file if program.items else 0

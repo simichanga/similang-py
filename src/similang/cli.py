@@ -19,6 +19,7 @@ from similang.compiler import (
     Compilation,
     LinkOptions,
     TargetError,
+    archive,
     compile_to_llvm,
     emit_assembly,
     emit_object,
@@ -29,6 +30,7 @@ from similang.compiler import (
 )
 from similang.diagnostics import CompileError, Diagnostics, SourceMap, Span
 from similang.fix import fix_file
+from similang.header import exported, render_header
 from similang.lexer import tokenize
 from similang.pgo import Objective, decide
 from similang.profile import AppliedProfile, Profile, ProfileError
@@ -114,7 +116,14 @@ def _parser() -> argparse.ArgumentParser:
     add_pgo(build)
     add_checks(build)
     build.add_argument("-o", dest="output", type=Path, help="output path")
-    build.add_argument("--emit", choices=("exe", "obj", "asm", "llvm"), default="exe", help="what to write")
+    build.add_argument(
+        "--emit",
+        choices=("exe", "obj", "asm", "llvm", "lib", "shared"),
+        default="exe",
+        help="what to write: an executable, an object file, assembly, LLVM IR, a static library or a shared library",
+    )
+    build.add_argument("--ar", metavar="CMD", help="the archiver for a static library (default: $AR, ar, llvm-ar)")
+    build.add_argument("--header", type=Path, metavar="PATH", help="where to write the C header of a library")
     add_debug(build)
     build.add_argument("--target", metavar="TRIPLE", help="build for another system, e.g. aarch64-unknown-linux-gnu")
     build.add_argument("--cc", metavar="CMD", help="the C compiler to link with, e.g. 'zig cc -target aarch64-linux'")
@@ -246,7 +255,7 @@ def _main(argv: list[str]) -> int:
         return 1 if diags.has_errors() else 0
 
     try:
-        comp = frontend(source, filename)
+        comp = frontend(source, filename, library=args.command == "build" and args.emit in ("lib", "shared"))
     except CompileError as e:
         _show(e.diagnostics, e.sources or source, filename)
         return 1
@@ -264,7 +273,14 @@ def _main(argv: list[str]) -> int:
         return _tune(args, comp, program_args)
 
     opts = _build_options(args, comp)
-    opts.native_entry = args.command == "build"
+    library = args.command == "build" and args.emit in ("lib", "shared")
+    opts.native_entry = args.command == "build" and not library
+    if library and not exported(comp.program):  # type: ignore[arg-type]
+        print(
+            'similang: a library needs at least one exported function: export "C" fn name(...) -> T { ... }',
+            file=sys.stderr,
+        )
+        return 1
     build = compile_to_llvm(comp, opts)
     for w in build.warnings:
         print(f"similang: warning: {w}", file=sys.stderr)
@@ -277,7 +293,7 @@ def _main(argv: list[str]) -> int:
         sys.stdout.flush()
         return run_jit(module, program_args, level).exit_code
 
-    out: Path = args.output or args.file.with_suffix({"exe": "", "obj": ".o", "asm": ".s", "llvm": ".ll"}[args.emit])
+    out = args.output or _default_output(args, opts)
     target = opts.target
     if args.verbose:
         shown = target or "this machine"
@@ -291,6 +307,27 @@ def _main(argv: list[str]) -> int:
         out.write_text(emit_assembly(module, level, target), encoding="utf-8")
     elif args.emit == "obj":
         out.write_bytes(emit_object(module, level, target))
+    elif library:
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = Path(tmp) / "out.o"
+            obj.write_bytes(emit_object(module, level, target))
+            lo = LinkOptions(cc=args.cc, strip=args.strip, args=list(args.link_arg), target=target, shared=True)
+            try:
+                if args.emit == "shared":
+                    if args.static:
+                        raise RuntimeError("--static doesn't apply to a shared library")
+                    link(obj, out, lo)
+                    command = lo.command
+                else:
+                    command = archive(obj, out, args.ar)
+            except (RuntimeError, subprocess.CalledProcessError) as e:
+                print(f"similang: building the library failed: {e}", file=sys.stderr)
+                return 1
+        header = args.header or out.with_name(args.file.stem + ".h")
+        header.write_text(render_header(comp.program, args.file.stem, args.file.name), encoding="utf-8")  # type: ignore[arg-type]
+        if args.verbose:
+            print(f"similang: made the library with: {' '.join(command)}", file=sys.stderr)
+            print(f"similang: wrote the C header {header}", file=sys.stderr)
     else:
         lo = LinkOptions(cc=args.cc, static=args.static, strip=args.strip, args=list(args.link_arg), target=target)
         with tempfile.TemporaryDirectory() as tmp:
@@ -306,6 +343,22 @@ def _main(argv: list[str]) -> int:
     if args.verbose:
         print(f"similang: wrote {out} ({out.stat().st_size} bytes)", file=sys.stderr)
     return 0
+
+
+def _default_output(args: argparse.Namespace, opts: BuildOptions) -> Path:
+    """Where a build goes when -o isn't given: beside the source, named for what is built."""
+    stem = args.file.stem
+    if args.emit == "lib":
+        return args.file.with_name(f"lib{stem}.a")
+    if args.emit == "shared":
+        target = opts.target or ""
+        suffix = (
+            ".dylib"
+            if ("apple" in target or "darwin" in target or (not target and sys.platform == "darwin"))
+            else ".so"
+        )
+        return args.file.with_name(f"lib{stem}{suffix}")
+    return args.file.with_suffix({"exe": "", "obj": ".o", "asm": ".s", "llvm": ".ll"}[args.emit])
 
 
 def _profile(args: argparse.Namespace, comp: Compilation, program_args: list[int]) -> int:
