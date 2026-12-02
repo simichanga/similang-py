@@ -109,6 +109,14 @@ pub fn clear(s: *mut String) -> void {
     }
 }
 
+// Keep only the first `len` bytes.
+pub fn truncate(s: *mut String, len: i32) -> void {
+    if len >= 0 and len < s.len {
+        s.len = len;
+        s.data[len] = 0;
+    }
+}
+
 pub fn get(s: *const String, i: i32) -> u8 {
     if i < 0 or i >= s.len {
         panic("String index out of range");

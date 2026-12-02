@@ -783,6 +783,7 @@ fn main() -> i32 {
 | `length(&s)`, `is_empty(&s)`, `as_ptr(&s)`, `get(&s, i)`, `set(&s, i, c)` | look at it |
 | `find(&s, text)`, `contains`, `starts_with`, `ends_with` | search for zero-terminated text |
 | `compare(&a, &b)`, `equals(&a, &b)` | -1, 0 or 1; and the same as `==` |
+| `truncate(&s, len)` | keep only the first `len` bytes |
 | `to_upper(&s)`, `to_lower(&s)` | ASCII letters only |
 | `parse_int(&s, &out)` | read a decimal number with an optional sign; false if it isn't one or doesn't fit |
 | `text_length(text)`, `destroy(&s)` | the length of a literal; free the buffer |
@@ -908,6 +909,49 @@ impl fmt::Display for Point {
 | `fixed(x, decimals)`, `hex(n)`, `binary(n)` | a float with a fixed number of decimals; a number in base 16 or 2 |
 | `pad_left(&s, width, fill)`, `pad_right(&s, width, fill)` | pad a string to a width, to line up columns |
 | `push_signed`, `push_unsigned`, `push_float`, `push_radix` | append a number to a `String` |
+
+### `std/math.simi`: numbers
+
+```
+import "std/math.simi" as math;
+
+println("{} {} {}", math::sqrt(2.0), math::abs(0 - 5), math::gcd(12, 18));    // 1.41421 5 6
+```
+
+The floating-point functions are the C library's, on `f64`: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
+`atan2`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `log2`, `log10`, `pow`, `hypot`, `fmod`, `floor`, `ceil`, `round` and `trunc`,
+with the constants `PI`, `TAU`, `E`, `SQRT2`, `LN2` and `LN10`, and `to_radians` and `to_degrees`. The helpers written in the
+library are generic over the number type:
+
+| function | works on | does |
+| --- | --- | --- |
+| `abs(x)`, `signum(x)` | any signed number | absolute value; -1, 0 or 1 |
+| `clamp(x, lo, hi)` | any number | `x` held between the bounds |
+| `gcd(a, b)`, `lcm(a, b)` | any integer type | greatest common divisor, least common multiple |
+| `pow_int(base, exponent)` | any integer type | `base` to a `u32` power by repeated squaring; wraps |
+| `isqrt(n)`, `is_prime(n)`, `factorial(n)` | `u64`, `u64`, `u32` | exact integer square root; trial division; `n!` (wraps past 20) |
+
+### `std/io.simi`: input and files
+
+```
+import "std/io.simi" as io;
+import "std/string.simi" as string;
+
+fn main() -> i32 {
+    let line: string::String = string::new();
+    while io::read_line(&line) {                       // false at the end of the input
+        println("you said: {}", string::as_ptr(&line));
+    }
+    io::write_file("out.txt" as *const u8, "hello" as *const u8);
+    string::destroy(&line);
+    return 0;
+}
+```
+
+`read_line(&s)` reads a line of standard input without its line ending (a last line with no newline still counts),
+`read_all(&s)` reads the rest, and `read_file(path, &s)`, `write_file(path, text)`, `append_file(path, text)` and
+`exists(path)` work on whole files. Everything goes through the C library's stdio, files are bytes with no
+encoding, and a function that can fail returns `false` instead of stopping the program.
 
 ## Errors
 

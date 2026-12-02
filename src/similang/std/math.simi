@@ -1,0 +1,156 @@
+// Numbers: `import "std/math.simi" as math;`
+//
+//     println("{} {} {}", math::sqrt(2.0), math::abs(0 - 5), math::gcd(12, 18));
+//
+// The floating-point functions are the C library's, on f64. The helpers for integers and the generic ones are
+// written here: `abs` works on any signed type, `gcd`, `lcm` and `pow` on any integer type, and `clamp` on any
+// number. Integer arithmetic wraps, as everywhere in the language.
+
+pub const PI: f64 = 3.141592653589793;
+pub const TAU: f64 = 6.283185307179586;
+pub const E: f64 = 2.718281828459045;
+pub const SQRT2: f64 = 1.4142135623730951;
+pub const LN2: f64 = 0.6931471805599453;
+pub const LN10: f64 = 2.302585092994046;
+
+pub extern "C" fn sqrt(x: f64) -> f64;
+pub extern "C" fn cbrt(x: f64) -> f64;
+pub extern "C" fn sin(x: f64) -> f64;
+pub extern "C" fn cos(x: f64) -> f64;
+pub extern "C" fn tan(x: f64) -> f64;
+pub extern "C" fn asin(x: f64) -> f64;
+pub extern "C" fn acos(x: f64) -> f64;
+pub extern "C" fn atan(x: f64) -> f64;
+pub extern "C" fn atan2(y: f64, x: f64) -> f64;
+pub extern "C" fn sinh(x: f64) -> f64;
+pub extern "C" fn cosh(x: f64) -> f64;
+pub extern "C" fn tanh(x: f64) -> f64;
+pub extern "C" fn exp(x: f64) -> f64;
+pub extern "C" fn log(x: f64) -> f64;
+pub extern "C" fn log2(x: f64) -> f64;
+pub extern "C" fn log10(x: f64) -> f64;
+pub extern "C" fn pow(x: f64, y: f64) -> f64;
+pub extern "C" fn hypot(x: f64, y: f64) -> f64;
+pub extern "C" fn fmod(x: f64, y: f64) -> f64;
+pub extern "C" fn floor(x: f64) -> f64;
+pub extern "C" fn ceil(x: f64) -> f64;
+pub extern "C" fn round(x: f64) -> f64;
+pub extern "C" fn trunc(x: f64) -> f64;
+
+pub fn to_radians(degrees: f64) -> f64 {
+    return degrees * PI / 180.0;
+}
+
+pub fn to_degrees(radians: f64) -> f64 {
+    return radians * 180.0 / PI;
+}
+
+// The absolute value of any signed number.
+pub fn abs<T: Signed>(x: T) -> T {
+    if x < T::ZERO {
+        return -x;
+    }
+    return x;
+}
+
+// -1, 0 or 1 by the sign of a signed number.
+pub fn signum<T: Signed>(x: T) -> T {
+    if x < T::ZERO {
+        return -T::ONE;
+    }
+    if x > T::ZERO {
+        return T::ONE;
+    }
+    return T::ZERO;
+}
+
+// `x`, but no less than `lo` and no more than `hi`.
+pub fn clamp<T: Numeric>(x: T, lo: T, hi: T) -> T {
+    if x < lo {
+        return lo;
+    }
+    if x > hi {
+        return hi;
+    }
+    return x;
+}
+
+// The greatest common divisor (Euclid's algorithm); gcd(0, 0) is 0.
+pub fn gcd<T: Integer>(a: T, b: T) -> T {
+    let x: T = a;
+    let y: T = b;
+    while y != T::ZERO {
+        let t: T = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+// The least common multiple; 0 if either is 0.
+pub fn lcm<T: Integer>(a: T, b: T) -> T {
+    if a == T::ZERO or b == T::ZERO {
+        return T::ZERO;
+    }
+    return a / gcd(a, b) * b;
+}
+
+// `base` to the power `exponent`, by repeated squaring; the result wraps if it doesn't fit.
+pub fn pow_int<T: Integer>(base: T, exponent: u32) -> T {
+    let result: T = T::ONE;
+    let b: T = base;
+    let e: u32 = exponent;
+    while e > 0 {
+        if e & 1 == 1 {
+            result = result * b;
+        }
+        b = b * b;
+        e = e >> 1;
+    }
+    return result;
+}
+
+// The integer square root: the largest r with r * r <= n.
+pub fn isqrt(n: u64) -> u64 {
+    if n < 2 {
+        return n;
+    }
+    let x: u64 = n;
+    let y: u64 = x / 2 + x % 2;  // (x + 1) / 2 without overflowing
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    return x;
+}
+
+pub fn is_prime(n: u64) -> bool {
+    if n < 2 {
+        return false;
+    }
+    if n < 4 {
+        return true;
+    }
+    if n % 2 == 0 {
+        return false;
+    }
+    let d: u64 = 3;
+    while d <= n / d {
+        if n % d == 0 {
+            return false;
+        }
+        d += 2;
+    }
+    return true;
+}
+
+// n!, wrapping past 20 (the largest that fits in a u64).
+pub fn factorial(n: u32) -> u64 {
+    let result: u64 = 1;
+    let i: u32 = 2;
+    while i <= n {
+        result = result * (i as u64);
+        i += 1;
+    }
+    return result;
+}

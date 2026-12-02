@@ -29,12 +29,13 @@ def warnings_of(source: str) -> list[str]:
     return [d.message for d in diagnostics_of(source).warnings]
 
 
-def similang(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def similang(*args: str, cwd: Path | None = None, input: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "similang", *args],
         capture_output=True,
         text=True,
         cwd=cwd,
+        input=input,
         timeout=120,
     )
 

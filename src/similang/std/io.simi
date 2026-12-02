@@ -1,0 +1,102 @@
+// Input and files: `import "std/io.simi" as io;`
+//
+//     let line: string::String = string::new();
+//     while io::read_line(&line) {
+//         println("you said: {}", string::as_ptr(&line));
+//     }
+//
+//     let text: string::String = string::new();
+//     if io::read_file("notes.txt" as *const u8, &text) { ... }
+//     io::write_file("out.txt" as *const u8, string::as_ptr(&text));
+//
+// Reading and writing go through the C library's stdio, so a program's standard input is shared with anything
+// else that reads it. Files are read and written whole, as bytes with no encoding: a zero byte inside a file
+// would end the text where println prints it, though it is kept in the String. Every function that can fail
+// returns false instead of stopping the program.
+
+import "std/string.simi" as string;
+
+extern "C" fn getchar() -> i32;
+extern "C" fn fopen(path: *const u8, mode: *const u8) -> *mut u8;
+extern "C" fn fclose(f: *mut u8) -> i32;
+extern "C" fn fgetc(f: *mut u8) -> i32;
+extern "C" fn fwrite(p: *const u8, size: usize, n: usize, f: *mut u8) -> usize;
+
+// Read one line from standard input into `out`, without the line ending (a "\r\n" or a "\n"). False at the end
+// of the input when nothing more was read; a last line with no newline still counts.
+pub fn read_line(out: *mut string::String) -> bool {
+    string::clear(out);
+    let c: i32 = getchar();
+    if c < 0 {
+        return false;
+    }
+    while c >= 0 and c != 10 {
+        string::push_char(out, c as u8);
+        c = getchar();
+    }
+    let n: i32 = string::length(out);
+    if n > 0 and string::get(out, n - 1) == 13 {
+        string::truncate(out, n - 1);
+    }
+    return true;
+}
+
+// Read everything left on standard input into `out`.
+pub fn read_all(out: *mut string::String) -> void {
+    string::clear(out);
+    let c: i32 = getchar();
+    while c >= 0 {
+        string::push_char(out, c as u8);
+        c = getchar();
+    }
+}
+
+// Read a whole file into `out`. False if it can't be opened.
+pub fn read_file(path: *const u8, out: *mut string::String) -> bool {
+    let f: *mut u8 = fopen(path, "rb" as *const u8);
+    if f == null {
+        return false;
+    }
+    string::clear(out);
+    let c: i32 = fgetc(f);
+    while c >= 0 {
+        string::push_char(out, c as u8);
+        c = fgetc(f);
+    }
+    fclose(f);
+    return true;
+}
+
+fn write_with(path: *const u8, text: *const u8, mode: *const u8) -> bool {
+    let f: *mut u8 = fopen(path, mode);
+    if f == null {
+        return false;
+    }
+    let n: usize = string::text_length(text) as usize;
+    let written: usize = 0;
+    if n > 0 {
+        written = fwrite(text, 1 as usize, n, f);
+    }
+    let closed: i32 = fclose(f);
+    return written == n and closed == 0;
+}
+
+// Replace a file's contents with `text`, creating it if need be. False if that fails.
+pub fn write_file(path: *const u8, text: *const u8) -> bool {
+    return write_with(path, text, "wb" as *const u8);
+}
+
+// Add `text` to the end of a file, creating it if need be.
+pub fn append_file(path: *const u8, text: *const u8) -> bool {
+    return write_with(path, text, "ab" as *const u8);
+}
+
+// Whether a file can be opened for reading.
+pub fn exists(path: *const u8) -> bool {
+    let f: *mut u8 = fopen(path, "rb" as *const u8);
+    if f == null {
+        return false;
+    }
+    fclose(f);
+    return true;
+}
